@@ -13,6 +13,7 @@ import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataController
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataMapper
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataValidator
 import no.novari.flyt.gateway.instance.FileClient
+import no.novari.flyt.gateway.instance.HistoryClient
 import no.novari.flyt.gateway.instance.InstanceProcessorFactoryService
 import no.novari.flyt.gateway.instance.IntgrConfClient
 import no.novari.flyt.gateway.instance.error.GlobalExceptionHandler
@@ -50,6 +51,7 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -88,6 +90,8 @@ class ConexusApiTest {
     private val catalogBuilder = RestClient.builder().baseUrl("http://catalog/beta/innlandetfylke-no/api/intern-klient")
     private val catalog = MockRestServiceServer.bindTo(catalogBuilder).build()
     private val catalogClient = catalogBuilder.build()
+    private val historyBuilder = RestClient.builder().baseUrl("http://history/api/intern-klient")
+    private val history = MockRestServiceServer.bindTo(historyBuilder).build()
     private val fileBuilder = RestClient.builder()
     private val files = MockRestServiceServer.bindTo(fileBuilder).build()
     private val instanceProcessor =
@@ -114,6 +118,7 @@ class ConexusApiTest {
                 instanceProcessor,
                 ConexusInstanceMetadataValidator(catalogClient),
                 authorizationService,
+                HistoryClient(historyBuilder.build()),
             ),
             metadataController,
         ).setControllerAdvice(GlobalExceptionHandler())
@@ -123,6 +128,32 @@ class ConexusApiTest {
 
     @AfterEach
     fun closeValidator() = validator.close()
+
+    @Test
+    fun `returns the archive case ID for the authenticated source application and instance`() {
+        expectCaseStatus(withSuccess("2026/456", MediaType.TEXT_PLAIN))
+
+        mvc
+            .perform(caseStatusRequest())
+            .andExpect(status().isOk)
+            .andExpect(content().json("""{"archiveCaseId":"2026/456"}"""))
+
+        history.verify()
+        verify(authorizationService).getSourceApplicationId(authentication)
+    }
+
+    @ParameterizedTest
+    @CsvSource("404, 404", "204, 404", "503, 502")
+    fun `distinguishes missing case status from a history service failure`(
+        historyStatus: Int,
+        gatewayStatus: Int,
+    ) {
+        expectCaseStatus(withStatus(HttpStatus.valueOf(historyStatus)))
+
+        mvc.perform(caseStatusRequest()).andExpect(status().`is`(gatewayStatus))
+
+        history.verify()
+    }
 
     @Test
     fun `uploads the main document and sends the mapped instance with its source IDs`() {
@@ -140,12 +171,12 @@ class ConexusApiTest {
         val headers = requireNotNull(publishedHeaders)
         assertEquals(117L, headers.sourceApplicationId)
         assertEquals("kartlegging", headers.sourceApplicationIntegrationId)
-        assertEquals(DOCUMENT_ID, headers.sourceApplicationInstanceId)
+        assertEquals(INSTANCE_ID, headers.sourceApplicationInstanceId)
         assertEquals(9L, headers.integrationId)
         assertEquals(listOf(FILE_ID), headers.fileIds)
         assertEquals(
             mapOf(
-                "dokumentId" to DOCUMENT_ID,
+                "sourceApplicationInstanceId" to INSTANCE_ID,
                 "dokumenttype" to "kartlegging",
                 "elevFnr" to "CONEXUS-TEST-ID",
                 "elevNavn" to "Test Elev",
@@ -260,7 +291,7 @@ class ConexusApiTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "/dokumentId", "/dokumenttype", "/metadataVersion", "/hoveddokument",
+            "/sourceApplicationInstanceId", "/dokumenttype", "/metadataVersion", "/hoveddokument",
             "/hoveddokument/tittel", "/hoveddokument/dato", "/hoveddokument/filnavn",
             "/hoveddokument/mediatype", "/hoveddokument/filBase64",
         ],
@@ -293,7 +324,7 @@ class ConexusApiTest {
 
     @ParameterizedTest
     @CsvSource(
-        "/dokumentId, private-not-a-uuid",
+        "/sourceApplicationInstanceId, private-not-a-uuid",
         "/dokumenttype, ' '",
         "/hoveddokument/dato, 2026-02-30",
         "/hoveddokument/dato, 2026-06-14T12:00:00",
@@ -606,7 +637,7 @@ class ConexusApiTest {
             .andExpect(method(HttpMethod.POST))
             .andExpect { request ->
                 val uploaded = objectMapper.readTree((request as MockClientHttpRequest).bodyAsString)
-                assertEquals(DOCUMENT_ID, uploaded["sourceApplicationInstanceId"].asText())
+                assertEquals(INSTANCE_ID, uploaded["sourceApplicationInstanceId"].asText())
                 assertEquals(117L, uploaded["sourceApplicationId"].asLong())
                 assertEquals("kartlegging.pdf", uploaded["name"].asText())
                 assertEquals("application/pdf", uploaded["type"].asText())
@@ -649,6 +680,20 @@ class ConexusApiTest {
 
     private fun readInstance() = objectMapper.readTree(INSTANCE) as ObjectNode
 
+    private fun expectCaseStatus(response: ResponseCreator) {
+        val url =
+            "http://history/api/intern-klient/archive-instance-id" +
+                "?sourceApplicationId=117&sourceApplicationInstanceId=$INSTANCE_ID"
+        history
+            .expect(requestTo(url))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(response)
+    }
+
+    private fun caseStatusRequest() =
+        get("$INSTANCES/{sourceApplicationInstanceId}/status", INSTANCE_ID)
+            .principal(authentication)
+
     private fun jsonPost(
         path: String,
         body: String,
@@ -660,11 +705,11 @@ class ConexusApiTest {
     private companion object {
         private const val INSTANCES = "/api/conexus/instances"
         private const val METADATA = "/api/conexus/metadata"
-        private const val DOCUMENT_ID = "5a0d2892-9a48-4bef-ae6a-ef8f90bfbe42"
+        private const val INSTANCE_ID = "5a0d2892-9a48-4bef-ae6a-ef8f90bfbe42"
         private val FILE_ID = UUID.fromString("c22b47ac-f002-45d7-9d47-e1901b725b35")
         private const val INSTANCE = """
             {
-              "dokumentId": "$DOCUMENT_ID",
+              "sourceApplicationInstanceId": "$INSTANCE_ID",
               "dokumenttype": "kartlegging",
               "metadataVersion": 1,
               "felter": {

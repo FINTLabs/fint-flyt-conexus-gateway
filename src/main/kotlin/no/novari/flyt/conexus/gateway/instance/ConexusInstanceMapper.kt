@@ -12,7 +12,7 @@ class ConexusInstanceMapper : InstanceMapper<ValidatedConexusInstance> {
         incomingInstance: ValidatedConexusInstance,
         persistFile: (File) -> UUID,
     ): InstanceObject {
-        val dokumentId = requireNotNull(incomingInstance.request.dokumentId)
+        val sourceApplicationInstanceId = requireNotNull(incomingInstance.request.sourceApplicationInstanceId)
         val hoveddokument = requireNotNull(incomingInstance.request.hoveddokument)
         val filnavn = requireNotNull(hoveddokument.filnavn)
         val mediatype = requireNotNull(hoveddokument.mediatype)
@@ -21,7 +21,7 @@ class ConexusInstanceMapper : InstanceMapper<ValidatedConexusInstance> {
                 File(
                     name = filnavn,
                     sourceApplicationId = sourceApplicationId,
-                    sourceApplicationInstanceId = dokumentId,
+                    sourceApplicationInstanceId = sourceApplicationInstanceId,
                     type = MediaType.parseMediaType(mediatype),
                     encoding = "UTF-8",
                     base64Contents = requireNotNull(hoveddokument.filBase64),

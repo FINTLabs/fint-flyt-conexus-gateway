@@ -9,16 +9,23 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import jakarta.validation.Valid
 import no.novari.flyt.conexus.gateway.BEARER_AUTH
+import no.novari.flyt.gateway.instance.HistoryClient
 import no.novari.flyt.gateway.instance.InstanceProcessor
+import no.novari.flyt.gateway.instance.error.ErrorResponse
 import no.novari.flyt.webresourceserver.UrlPaths.EXTERNAL_API
 import no.novari.flyt.webresourceserver.security.client.sourceapplication.SourceApplicationAuthorizationService
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.client.RestClientException
+import org.springframework.web.server.ResponseStatusException
 import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiRequestBody
 
 @SecurityRequirement(name = BEARER_AUTH)
@@ -28,7 +35,55 @@ class ConexusInstanceController(
     private val instanceProcessor: InstanceProcessor<ValidatedConexusInstance>,
     private val metadataValidator: ConexusInstanceMetadataValidator,
     private val sourceApplicationAuthorizationService: SourceApplicationAuthorizationService,
+    private val historyClient: HistoryClient,
 ) {
+    @Operation(
+        summary = "Hent saksnummer for en instans",
+        description = "Returnerer saksnummeret i arkivet når det er tilgjengelig for instansen.",
+        responses = [
+            ApiResponse(responseCode = "200", description = "Saksnummer funnet."),
+            ApiResponse(responseCode = "401", description = "Mangler gyldig tilgangstoken.", content = [Content()]),
+            ApiResponse(responseCode = "403", description = "Mangler kildetilgang.", content = [Content()]),
+            ApiResponse(
+                responseCode = "404",
+                description = "Ingen saksreferanse er tilgjengelig for instansen.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = Schema(implementation = ErrorResponse::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "502",
+                description = "Oppslag i historikktjenesten feilet.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = Schema(implementation = ErrorResponse::class),
+                    ),
+                ],
+            ),
+        ],
+    )
+    @GetMapping("/{sourceApplicationInstanceId}/status", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun getCaseStatus(
+        @Parameter(hidden = true) authentication: Authentication,
+        @PathVariable sourceApplicationInstanceId: String,
+    ): ConexusCaseStatus {
+        val sourceApplicationId = sourceApplicationAuthorizationService.getSourceApplicationId(authentication)
+        val archiveCaseId =
+            try {
+                historyClient.getArchiveInstanceId(sourceApplicationId, sourceApplicationInstanceId)
+            } catch (_: RestClientException) {
+                throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke slå opp saksnummer i Flyt")
+            }
+        return archiveCaseId
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::ConexusCaseStatus)
+            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Fant ikke saksnummer for instansen")
+    }
+
     @Operation(
         summary = "Send inn et dokument til arkivering",
         description = "Bruk felt-ID-er fra siste metadataversjon. Hoveddokumentet bruker datasettets File-felt.",
@@ -76,7 +131,7 @@ class ConexusInstanceController(
     private companion object {
         private const val INSTANCE_EXAMPLE = """
             {
-              "dokumentId": "5a0d2892-9a48-4bef-ae6a-ef8f90bfbe42",
+              "sourceApplicationInstanceId": "5a0d2892-9a48-4bef-ae6a-ef8f90bfbe42",
               "dokumenttype": "kartlegging",
               "metadataVersion": 1,
               "felter": {
@@ -98,3 +153,8 @@ class ConexusInstanceController(
         """
     }
 }
+
+data class ConexusCaseStatus(
+    @field:Schema(example = "2026/456")
+    val archiveCaseId: String,
+)
