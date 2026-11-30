@@ -43,7 +43,7 @@ class ConexusInstanceMetadataValidator(
         val document = requireNotNull(instance.hoveddokument)
         val envelopeValues =
             mapOf(
-                "dokumentId" to requireNotNull(instance.dokumentId),
+                "sourceApplicationInstanceId" to requireNotNull(instance.sourceApplicationInstanceId),
                 "dokumenttype" to dokumenttype,
                 "hovedDokumentTittel" to requireNotNull(document.tittel),
                 "hovedDokumentDato" to requireNotNull(document.dato),

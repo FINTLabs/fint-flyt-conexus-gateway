@@ -18,13 +18,13 @@ import java.util.Base64
 
 data class ConexusInstance(
     @field:JsonText
-    @field:NotNull(message = "dokumentId er påkrevd")
+    @field:NotNull(message = "sourceApplicationInstanceId er påkrevd")
     @field:Pattern(
         regexp = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
-        message = "dokumentId må være en GUID",
+        message = "sourceApplicationInstanceId må være en GUID",
     )
     @field:Schema(format = "uuid")
-    val dokumentId: String? = null,
+    val sourceApplicationInstanceId: String? = null,
     @field:JsonText
     @field:NotBlank(message = "dokumenttype er påkrevd og må ha en verdi")
     val dokumenttype: String? = null,

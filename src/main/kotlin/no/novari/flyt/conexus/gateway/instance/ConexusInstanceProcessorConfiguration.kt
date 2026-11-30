@@ -13,7 +13,7 @@ class ConexusInstanceProcessorConfiguration {
     ): InstanceProcessor<ValidatedConexusInstance> =
         factory.createInstanceProcessor(
             sourceApplicationIntegrationIdFunction = { requireNotNull(it.request.dokumenttype) },
-            sourceApplicationInstanceIdFunction = { requireNotNull(it.request.dokumentId) },
+            sourceApplicationInstanceIdFunction = { requireNotNull(it.request.sourceApplicationInstanceId) },
             instanceMapper = ConexusInstanceMapper(),
         )
 }

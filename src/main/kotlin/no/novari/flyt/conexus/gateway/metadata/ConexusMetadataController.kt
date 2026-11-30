@@ -113,7 +113,7 @@ class ConexusMetadataController(
                 "version": 1
               },
               "elements": [
-                {"id":"dokumentId","displayName":"Dokument-ID","type":"String","required":true},
+                {"id":"sourceApplicationInstanceId","displayName":"Kildeinstans-ID","type":"String","required":true},
                 {"id":"dokumenttype","displayName":"Dokumenttype","type":"String","required":true},
                 {"id":"elevFnr","displayName":"Elevens identifikator","type":"String","required":true},
                 {"id":"elevNavn","displayName":"Elevens navn","type":"String","required":true},
