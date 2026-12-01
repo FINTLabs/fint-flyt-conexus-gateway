@@ -8,11 +8,11 @@ import io.swagger.v3.oas.annotations.Operation
 import no.novari.flyt.conexus.gateway.instance.ConexusInstanceController
 import no.novari.flyt.conexus.gateway.instance.ConexusInstanceMetadataValidator
 import no.novari.flyt.conexus.gateway.instance.ConexusInstanceProcessorConfiguration
+import no.novari.flyt.conexus.gateway.instance.ConexusInstanceReader
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadata
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataController
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataMapper
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataValidator
-import no.novari.flyt.gateway.instance.FileClient
 import no.novari.flyt.gateway.instance.HistoryClient
 import no.novari.flyt.gateway.instance.InstanceProcessorFactoryService
 import no.novari.flyt.gateway.instance.IntgrConfClient
@@ -28,10 +28,12 @@ import no.novari.flyt.webresourceserver.security.client.sourceapplication.Source
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -39,12 +41,17 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter
 import org.springframework.mock.http.client.MockClientHttpRequest
+import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager
+import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.ResponseCreator
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
@@ -57,9 +64,11 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup
+import org.springframework.util.unit.DataSize
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean
 import org.springframework.web.client.RestClient
-import java.util.Base64
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 
 class ConexusApiTest {
@@ -94,15 +103,27 @@ class ConexusApiTest {
     private val history = MockRestServiceServer.bindTo(historyBuilder).build()
     private val fileBuilder = RestClient.builder()
     private val files = MockRestServiceServer.bindTo(fileBuilder).build()
+    private val fileAuthorization =
+        OAuth2AuthorizedClientManager { request ->
+            assertEquals("file-service", request.clientRegistrationId)
+            mock(OAuth2AuthorizedClient::class.java).also {
+                `when`(it.accessToken).thenReturn(
+                    OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "file-token", null, null),
+                )
+            }
+        }
+    private val instanceReader =
+        ConexusInstanceReader(objectMapper, validator, DataSize.ofBytes(5), DataSize.ofKilobytes(2))
+    private val processorConfiguration = ConexusInstanceProcessorConfiguration()
     private val instanceProcessor =
-        ConexusInstanceProcessorConfiguration().conexusInstanceProcessor(
+        processorConfiguration.conexusInstanceProcessor(
             InstanceProcessorFactoryService(
                 IntgrConfClient(catalogClient),
                 InstanceValidationService(validator),
                 instanceProducer,
                 mock(InstanceErrorEventProducerService::class.java),
                 authorizationService,
-                FileClient(fileBuilder.build(), "http://file-service"),
+                processorConfiguration.streamingFileClient(fileBuilder, fileAuthorization, "http://file-service"),
             ),
         )
     private val metadataController =
@@ -119,6 +140,7 @@ class ConexusApiTest {
                 ConexusInstanceMetadataValidator(catalogClient),
                 authorizationService,
                 HistoryClient(historyBuilder.build()),
+                instanceReader,
             ),
             metadataController,
         ).setControllerAdvice(GlobalExceptionHandler())
@@ -345,6 +367,63 @@ class ConexusApiTest {
             .andExpect(jsonPath("$.message").value(containsString(pointer.drop(1).replace('/', '.'))))
             .andExpect(content().string(not(containsString("private-not"))))
 
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `rejects a decoded file above the file limit before uploading`() {
+        val instance = readInstance()
+        (instance["hoveddokument"] as ObjectNode).put("filBase64", "JVBERi0x")
+
+        mvc
+            .perform(jsonPost(INSTANCES, instance.toString()))
+            .andExpect(status().isPayloadTooLarge)
+
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `limits the JSON bytes read from the request`() {
+        val body = INSTANCE + " ".repeat(2048)
+        mvc
+            .perform(jsonPost(INSTANCES, body))
+            .andExpect(status().isPayloadTooLarge)
+
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `removes staged files after processing fails`() {
+        val request = MockHttpServletRequest().apply { setContent(INSTANCE.toByteArray()) }
+        var stagedFile: Path? = null
+
+        assertThrows<IllegalStateException> {
+            instanceReader.withInstance(request) { instance ->
+                val file = requireNotNull(instance.hoveddokument?.filBase64)
+                stagedFile = file
+                assertTrue(Files.exists(file))
+                error("Simulated processing failure")
+            }
+        }
+
+        assertFalse(Files.exists(requireNotNull(stagedFile)))
+    }
+
+    @Test
+    fun `rejects Boolean metadata fields when used in an instance`() {
+        val metadata = objectMapper.readTree(catalogMetadata(readMetadata()))
+        val field = metadata["instanceMetadata"]["instanceValueMetadata"].single { it["key"].asText() == "elevNavn" }
+        (field as ObjectNode).put("type", "BOOLEAN")
+        expectMetadataLookup(withSuccess(metadata.toString(), MediaType.APPLICATION_JSON))
+        val instance = readInstance()
+        (instance["felter"] as ObjectNode).put("elevNavn", true)
+
+        mvc
+            .perform(jsonPost(INSTANCES, instance.toString()))
+            .andExpect(status().isUnprocessableEntity)
+            .andExpect(jsonPath("$.message").value(containsString("felter.elevNavn har en felttype")))
+
+        catalog.verify()
         verifyNoInteractions(instanceProducer)
     }
 
@@ -636,12 +715,19 @@ class ConexusApiTest {
             .expect(requestTo("http://file-service/api/intern-klient/filer"))
             .andExpect(method(HttpMethod.POST))
             .andExpect { request ->
-                val uploaded = objectMapper.readTree((request as MockClientHttpRequest).bodyAsString)
+                val type = requireNotNull(request.headers.contentType)
+                assertEquals("Bearer file-token", request.headers.getFirst(HttpHeaders.AUTHORIZATION))
+                assertTrue(MediaType.MULTIPART_FORM_DATA.isCompatibleWith(type))
+                val boundary = requireNotNull(type.getParameter("boundary"))
+                val parts = (request as MockClientHttpRequest).bodyAsString.split("--$boundary")
+                val metadata = parts.single { it.contains("name=\"metadata\"") }
+                val uploaded = objectMapper.readTree(metadata.substringAfter("\r\n\r\n"))
                 assertEquals(INSTANCE_ID, uploaded["sourceApplicationInstanceId"].asText())
                 assertEquals(117L, uploaded["sourceApplicationId"].asLong())
                 assertEquals("kartlegging.pdf", uploaded["name"].asText())
                 assertEquals("application/pdf", uploaded["type"].asText())
-                assertArrayEquals("%PDF-".toByteArray(), Base64.getDecoder().decode(uploaded["contents"].asText()))
+                val file = parts.single { it.contains("name=\"file\"") }
+                assertEquals("%PDF-", file.substringAfter("\r\n\r\n").removeSuffix("\r\n"))
                 catalog.verify()
             }.andRespond(response)
     }

@@ -12,9 +12,9 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import no.novari.flyt.conexus.gateway.JsonText
 import no.novari.flyt.conexus.gateway.metadata.MetadataVersionDeserializer
+import java.nio.file.Path
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
-import java.util.Base64
 
 data class ConexusInstance(
     @field:JsonText
@@ -57,10 +57,10 @@ data class ConexusHoveddokument(
     @field:NotNull(message = "hoveddokument.mediatype er påkrevd")
     @field:Pattern(regexp = "application/pdf", message = "hoveddokument.mediatype må være application/pdf")
     val mediatype: String? = null,
-    @field:JsonText
+    @field:JsonDeserialize(using = ConexusBase64Deserializer::class)
     @field:NotNull(message = "hoveddokument.filBase64 er påkrevd")
-    @field:Schema(format = "byte", description = "Hoveddokumentet som base64-kodet PDF/A.")
-    val filBase64: String? = null,
+    @field:Schema(type = "string", format = "byte", description = "Hoveddokumentet som base64-kodet PDF/A.")
+    val filBase64: Path? = null,
 ) {
     @JsonIgnore
     @AssertTrue(message = "hoveddokument.dato må være en gyldig ISO 8601-dato")
@@ -70,17 +70,6 @@ data class ConexusHoveddokument(
             LocalDate.parse(verdi)
             true
         } catch (_: DateTimeParseException) {
-            false
-        }
-    }
-
-    @JsonIgnore
-    @AssertTrue(message = "hoveddokument.filBase64 må inneholde gyldig base64")
-    fun isFilBase64Gyldig(): Boolean {
-        val verdi = filBase64 ?: return true
-        return try {
-            Base64.getDecoder().decode(verdi).isNotEmpty()
-        } catch (_: IllegalArgumentException) {
             false
         }
     }

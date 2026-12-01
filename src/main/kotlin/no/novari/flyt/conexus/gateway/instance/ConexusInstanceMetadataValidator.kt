@@ -106,7 +106,7 @@ class ConexusInstanceMetadataValidator(
     ): String? =
         when (type) {
             Type.STRING -> if (value?.isTextual == true) null else "felter.$key må være en tekstverdi"
-            Type.BOOLEAN -> if (value?.isBoolean == true) null else "felter.$key må være true eller false"
+            Type.BOOLEAN -> "felter.$key har en felttype som Conexus-gatewayen ikke støtter"
             Type.FILE -> "felter.$key må sendes i hoveddokument"
             null -> "felter.$key finnes ikke i siste metadataversjon"
         }

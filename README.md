@@ -40,7 +40,9 @@ Before file upload, the gateway reads the latest registered metadata version for
 
 Send field values in `felter` using the IDs and types declared in the latest metadata. The gateway includes `sourceApplicationInstanceId`, `dokumenttype` and the standard main document fields if their IDs are declared in the metadata. The catalog provides field IDs and types for validation. The `required` flag from metadata submissions is currently omitted from the catalog response, so requiredness of dynamic fields is outside this validation.
 
-The metadata must declare exactly one `File` field. The gateway uploads the main document and sends the returned file ID under that field's key. The gateway returns `202 Accepted` after publishing the instance for asynchronous processing and `500` if file upload fails. The HTTP layer checks base64 encoding. PDF/A conformance and the maximum document size are separate contract decisions.
+The metadata must declare exactly one `File` field. The gateway decodes the base64 string to a temporary file, uploads it to the file service and sends the returned file ID under that field's key. It removes the temporary file after processing the request. The gateway returns `202 Accepted` after publishing the instance for asynchronous processing and `500` if file upload fails.
+
+The maximum decoded file size is 200 MiB. The gateway limits the full JSON request to 270 MiB to allow for base64 encoding and metadata. Either limit can result in `413 Payload Too Large`. Configure the limits with `novari.flyt.conexus.max-file-size` and `novari.flyt.gateway-starter.max-request-size`. Deployments need a writable temporary directory with capacity for concurrent uploads. The gateway validates base64 encoding. PDF/A conformance is a separate contract decision.
 
 ## Repository automation
 
