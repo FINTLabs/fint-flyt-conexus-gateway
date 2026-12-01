@@ -8,11 +8,11 @@ import io.swagger.v3.oas.annotations.Operation
 import no.novari.flyt.conexus.gateway.instance.ConexusInstanceController
 import no.novari.flyt.conexus.gateway.instance.ConexusInstanceMetadataValidator
 import no.novari.flyt.conexus.gateway.instance.ConexusInstanceProcessorConfiguration
+import no.novari.flyt.conexus.gateway.instance.ConexusInstanceReader
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadata
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataController
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataMapper
 import no.novari.flyt.conexus.gateway.metadata.ConexusMetadataValidator
-import no.novari.flyt.gateway.instance.FileClient
 import no.novari.flyt.gateway.instance.HistoryClient
 import no.novari.flyt.gateway.instance.InstanceProcessorFactoryService
 import no.novari.flyt.gateway.instance.IntgrConfClient
@@ -28,10 +28,11 @@ import no.novari.flyt.webresourceserver.security.client.sourceapplication.Source
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -39,12 +40,17 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter
 import org.springframework.mock.http.client.MockClientHttpRequest
+import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager
+import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.ResponseCreator
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
@@ -57,9 +63,12 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup
+import org.springframework.util.unit.DataSize
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean
 import org.springframework.web.client.RestClient
-import java.util.Base64
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 
 class ConexusApiTest {
@@ -94,15 +103,27 @@ class ConexusApiTest {
     private val history = MockRestServiceServer.bindTo(historyBuilder).build()
     private val fileBuilder = RestClient.builder()
     private val files = MockRestServiceServer.bindTo(fileBuilder).build()
+    private val fileAuthorization =
+        OAuth2AuthorizedClientManager { request ->
+            assertEquals("file-service", request.clientRegistrationId)
+            mock(OAuth2AuthorizedClient::class.java).also {
+                `when`(it.accessToken).thenReturn(
+                    OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "file-token", null, null),
+                )
+            }
+        }
+    private val instanceReader =
+        ConexusInstanceReader(objectMapper, validator, DataSize.ofBytes(5), DataSize.ofKilobytes(2))
+    private val processorConfiguration = ConexusInstanceProcessorConfiguration()
     private val instanceProcessor =
-        ConexusInstanceProcessorConfiguration().conexusInstanceProcessor(
+        processorConfiguration.conexusInstanceProcessor(
             InstanceProcessorFactoryService(
                 IntgrConfClient(catalogClient),
                 InstanceValidationService(validator),
                 instanceProducer,
                 mock(InstanceErrorEventProducerService::class.java),
                 authorizationService,
-                FileClient(fileBuilder.build(), "http://file-service"),
+                processorConfiguration.streamingFileClient(fileBuilder, fileAuthorization, "http://file-service"),
             ),
         )
     private val metadataController =
@@ -119,6 +140,7 @@ class ConexusApiTest {
                 ConexusInstanceMetadataValidator(catalogClient),
                 authorizationService,
                 HistoryClient(historyBuilder.build()),
+                instanceReader,
             ),
             metadataController,
         ).setControllerAdvice(GlobalExceptionHandler())
@@ -221,7 +243,7 @@ class ConexusApiTest {
     fun `registers the documented metadata example with its version and Flyt keys`() {
         val body = readMetadata()
         (body["metadata"] as ObjectNode).put("version", 2L)
-        expectRegistration(2, HttpStatus.CREATED)
+        expectRegistration(2, withStatus(HttpStatus.CREATED))
 
         mvc
             .perform(jsonPost(METADATA, body.toString()))
@@ -250,9 +272,9 @@ class ConexusApiTest {
 
     @Test
     fun `reports a duplicate version and accepts a new version`() {
-        expectRegistration(1, HttpStatus.CREATED)
-        expectRegistration(1, HttpStatus.CONFLICT)
-        expectRegistration(2, HttpStatus.CREATED)
+        expectRegistration(1, withStatus(HttpStatus.CREATED))
+        expectRegistration(1, withStatus(HttpStatus.CONFLICT))
+        expectRegistration(2, withStatus(HttpStatus.CREATED))
         val body = readMetadata()
 
         mvc.perform(jsonPost(METADATA, body.toString())).andExpect(status().isAccepted)
@@ -268,11 +290,37 @@ class ConexusApiTest {
 
     @Test
     fun `does not accept metadata without confirmation of registration`() {
-        expectRegistration(1, HttpStatus.ACCEPTED)
+        expectRegistration(1, withStatus(HttpStatus.ACCEPTED))
 
         mvc
             .perform(jsonPost(METADATA, readMetadata().toString()))
             .andExpect(status().isBadGateway)
+
+        catalog.verify()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [401, 503])
+    fun `maps catalog HTTP errors to bad gateway without exposing the response body`(upstreamStatus: Int) {
+        expectRegistration(1, withStatus(HttpStatus.valueOf(upstreamStatus)).body("synthetic-catalog-error"))
+
+        mvc
+            .perform(jsonPost(METADATA, readMetadata().toString()))
+            .andExpect(status().isBadGateway)
+            .andExpect(jsonPath("$.message").value("Kunne ikke registrere metadataversjonen i Flyt"))
+            .andExpect(content().string(not(containsString("synthetic-catalog-error"))))
+
+        catalog.verify()
+    }
+
+    @Test
+    fun `maps a catalog connection failure to bad gateway`() {
+        expectRegistration(1) { throw IOException("Simulated connection failure") }
+
+        mvc
+            .perform(jsonPost(METADATA, readMetadata().toString()))
+            .andExpect(status().isBadGateway)
+            .andExpect(jsonPath("$.message").value("Kunne ikke registrere metadataversjonen i Flyt"))
 
         catalog.verify()
     }
@@ -291,7 +339,7 @@ class ConexusApiTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "/sourceApplicationInstanceId", "/dokumenttype", "/metadataVersion", "/hoveddokument",
+            "/sourceApplicationInstanceId", "/dokumenttype", "/metadataVersion",
             "/hoveddokument/tittel", "/hoveddokument/dato", "/hoveddokument/filnavn",
             "/hoveddokument/mediatype", "/hoveddokument/filBase64",
         ],
@@ -345,6 +393,95 @@ class ConexusApiTest {
             .andExpect(jsonPath("$.message").value(containsString(pointer.drop(1).replace('/', '.'))))
             .andExpect(content().string(not(containsString("private-not"))))
 
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `rejects a decoded file above the file limit before uploading`() {
+        val instance = readInstance()
+        (instance["hoveddokument"] as ObjectNode).put("filBase64", "JVBERi0x")
+
+        mvc
+            .perform(jsonPost(INSTANCES, instance.toString()))
+            .andExpect(status().isPayloadTooLarge)
+
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `checks the size of each attachment separately`() {
+        val body = readInstance()
+        val document = body["hoveddokument"] as ObjectNode
+        body.putArray("vedlegg").add(document.deepCopy().put("filBase64", "JVBERi0x"))
+
+        mvc
+            .perform(jsonPost(INSTANCES, body.toString()))
+            .andExpect(status().isPayloadTooLarge)
+            .andExpect(jsonPath("$.message").value(containsString("vedlegg[0].filBase64")))
+
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `reports the attachment path for invalid base64`() {
+        val body = readInstance()
+        val document = body["hoveddokument"] as ObjectNode
+        body.putArray("vedlegg").add(document.deepCopy().put("filBase64", "private-not-base64"))
+
+        mvc
+            .perform(jsonPost(INSTANCES, body.toString()))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.message").value(containsString("vedlegg[0].filBase64")))
+            .andExpect(content().string(not(containsString("private-not-base64"))))
+
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `limits the JSON bytes read from the request`() {
+        val body = INSTANCE + " ".repeat(2048)
+        mvc
+            .perform(jsonPost(INSTANCES, body))
+            .andExpect(status().isPayloadTooLarge)
+
+        verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `removes staged files after processing fails`() {
+        val body = readInstance()
+        body.putArray("vedlegg").add(requireNotNull(body["hoveddokument"]))
+        val request = MockHttpServletRequest().apply { setContent(body.toString().toByteArray()) }
+        val stagedFiles = mutableListOf<Path>()
+
+        assertThrows<IllegalStateException> {
+            instanceReader.withInstance(request) { instance ->
+                stagedFiles.add(requireNotNull(instance.hoveddokument?.filBase64))
+                stagedFiles.add(requireNotNull(instance.vedlegg?.single()?.filBase64))
+                assertEquals(2, stagedFiles.distinct().size)
+                assertTrue(stagedFiles.all(Files::exists))
+                error("Simulated processing failure")
+            }
+        }
+
+        assertTrue(stagedFiles.none(Files::exists))
+    }
+
+    @Test
+    fun `rejects Boolean metadata fields when used in an instance`() {
+        val metadata = objectMapper.readTree(catalogMetadata(readMetadata()))
+        val field = metadata["instanceMetadata"]["instanceValueMetadata"].single { it["key"].asText() == "elevNavn" }
+        (field as ObjectNode).put("type", "BOOLEAN")
+        expectMetadataLookup(withSuccess(metadata.toString(), MediaType.APPLICATION_JSON))
+        val instance = readInstance()
+        (instance["felter"] as ObjectNode).put("elevNavn", true)
+
+        mvc
+            .perform(jsonPost(INSTANCES, instance.toString()))
+            .andExpect(status().isUnprocessableEntity)
+            .andExpect(jsonPath("$.message").value(containsString("felter.elevNavn har en felttype")))
+
+        catalog.verify()
         verifyNoInteractions(instanceProducer)
     }
 
@@ -411,7 +548,26 @@ class ConexusApiTest {
     }
 
     @Test
-    fun `rejects a metadata dataset without a File field before uploading`() {
+    fun `accepts an instance without documents with metadata containing no File fields`() {
+        val metadata = readMetadata()
+        val elements = metadata["elements"] as ArrayNode
+        elements.remove(elements.indexOfFirst { it["type"].asText() == "File" })
+        expectMetadataLookup(withSuccess(catalogMetadata(metadata), MediaType.APPLICATION_JSON))
+        expectIntegration()
+        val body = readInstance()
+        body.remove("hoveddokument")
+
+        mvc.perform(jsonPost(INSTANCES, body.toString())).andExpect(status().isAccepted)
+
+        val instance = requireNotNull(publishedInstance)
+        assertEquals("Test Elev", instance.valuePerKey["elevNavn"])
+        assertTrue(instance.objectCollectionPerKey.isEmpty())
+        assertTrue(requireNotNull(publishedHeaders).fileIds.isNullOrEmpty())
+        catalog.verify()
+    }
+
+    @Test
+    fun `rejects a submitted document when it has no File field in metadata`() {
         val metadata = readMetadata()
         val elements = metadata["elements"] as ArrayNode
         elements.remove(elements.indexOfFirst { it["type"].asText() == "File" })
@@ -424,6 +580,52 @@ class ConexusApiTest {
 
         catalog.verify()
         verifyNoInteractions(instanceProducer)
+    }
+
+    @Test
+    fun `publishes a main document and multiple attachments under their metadata keys`() {
+        val metadata = metadataWithAttachments()
+        expectMetadataLookup(withSuccess(catalogMetadata(metadata), MediaType.APPLICATION_JSON))
+        expectIntegration()
+        expectUpload()
+        val attachmentIds = listOf(UUID.randomUUID(), UUID.randomUUID())
+        expectUpload(withSuccess("\"${attachmentIds[0]}\"", MediaType.APPLICATION_JSON), "underlag.pdf", "%PDF+")
+        expectUpload(withSuccess("\"${attachmentIds[1]}\"", MediaType.APPLICATION_JSON), "underlag.pdf", "%PDF=")
+        val body = readInstance()
+        val document = body["hoveddokument"] as ObjectNode
+        body
+            .putArray("vedlegg")
+            .add(
+                document
+                    .deepCopy()
+                    .put("feltId", "vedleggsfil")
+                    .put("tittel", "Første vedlegg")
+                    .put("filnavn", "underlag.pdf")
+                    .put("filBase64", "JVBERis="),
+            ).add(
+                document
+                    .deepCopy()
+                    .put("feltId", "tilleggsfil")
+                    .put("tittel", "Andre vedlegg")
+                    .put("filnavn", "underlag.pdf")
+                    .put("filBase64", "JVBERj0="),
+            )
+
+        mvc.perform(jsonPost(INSTANCES, body.toString())).andExpect(status().isAccepted)
+
+        val published = requireNotNull(publishedInstance)
+        assertEquals(FILE_ID.toString(), published.valuePerKey["hovedDokumentFil"])
+        val attachments = requireNotNull(published.objectCollectionPerKey["underlag"]).toList()
+        assertEquals(
+            listOf(
+                mapOf("tittel" to "Første vedlegg", "vedleggsfil" to attachmentIds[0].toString()),
+                mapOf("tittel" to "Andre vedlegg", "tilleggsfil" to attachmentIds[1].toString()),
+            ),
+            attachments.map { it.valuePerKey },
+        )
+        assertEquals(listOf(FILE_ID) + attachmentIds, requireNotNull(publishedHeaders).fileIds)
+        catalog.verify()
+        files.verify()
     }
 
     @ParameterizedTest
@@ -513,10 +715,51 @@ class ConexusApiTest {
         assertNull(registeredMetadata)
     }
 
+    @ParameterizedTest
+    @CsvSource("hovedDokumentFil, String", "elevFnr, File")
+    fun `registers metadata with zero or multiple File fields`(
+        fieldId: String,
+        updatedType: String,
+    ) {
+        val body = readMetadata()
+        val element = body["elements"].single { it["id"].asText() == fieldId } as ObjectNode
+        element.put("type", updatedType)
+        expectRegistration(1, withStatus(HttpStatus.CREATED))
+
+        mvc
+            .perform(jsonPost(METADATA, body.toString()))
+            .andExpect(status().isAccepted)
+
+        catalog.verify()
+    }
+
+    @Test
+    fun `registers an attachment collection without top-level fields`() {
+        val body = metadataWithAttachments()
+        body.putArray("elements")
+        expectRegistration(1, withStatus(HttpStatus.CREATED))
+
+        mvc
+            .perform(jsonPost(METADATA, body.toString()))
+            .andExpect(status().isAccepted)
+
+        val collection = requireNotNull(registeredMetadata).instanceMetadata.instanceObjectCollectionMetadata.single()
+        assertEquals("underlag", collection.key)
+        assertEquals(
+            mapOf(
+                "vedleggsfil" to InstanceValueMetadata.Type.FILE,
+                "tilleggsfil" to InstanceValueMetadata.Type.FILE,
+                "tittel" to InstanceValueMetadata.Type.STRING,
+            ),
+            collection.objectMetadata.instanceValueMetadata.associate { it.key to it.type },
+        )
+        catalog.verify()
+    }
+
     @Test
     fun `registers a new version with Conexus-defined fields replacing an existing field`() {
         val body = metadataVersionTwo()
-        expectRegistration(2, HttpStatus.CREATED)
+        expectRegistration(2, withStatus(HttpStatus.CREATED))
 
         mvc
             .perform(jsonPost(METADATA, body.toString()))
@@ -548,6 +791,35 @@ class ConexusApiTest {
             .put("required", true)
         val identifier = elements.single { it["id"].asText() == "elevFnr" } as ObjectNode
         identifier.put("required", false)
+        return body
+    }
+
+    private fun metadataWithAttachments(): ObjectNode {
+        val body = readMetadata()
+        val elements =
+            body
+                .putObject("vedlegg")
+                .put("id", "underlag")
+                .put("displayName", "Underlag")
+                .putArray("elements")
+        elements
+            .addObject()
+            .put("id", "tittel")
+            .put("displayName", "Tittel")
+            .put("type", "String")
+            .put("required", false)
+        elements
+            .addObject()
+            .put("id", "vedleggsfil")
+            .put("displayName", "Vedlegg")
+            .put("type", "File")
+            .put("required", false)
+        elements
+            .addObject()
+            .put("id", "tilleggsfil")
+            .put("displayName", "Tillegg")
+            .put("type", "File")
+            .put("required", false)
         return body
     }
 
@@ -631,24 +903,35 @@ class ConexusApiTest {
     private fun integration(state: String) =
         """{"id":9,"sourceApplicationId":117,"sourceApplicationIntegrationId":"kartlegging","state":"$state"}"""
 
-    private fun expectUpload(response: ResponseCreator = withSuccess("\"$FILE_ID\"", MediaType.APPLICATION_JSON)) {
+    private fun expectUpload(
+        response: ResponseCreator = withSuccess("\"$FILE_ID\"", MediaType.APPLICATION_JSON),
+        filename: String = "kartlegging.pdf",
+        bytes: String = "%PDF-",
+    ) {
         files
             .expect(requestTo("http://file-service/api/intern-klient/filer"))
             .andExpect(method(HttpMethod.POST))
             .andExpect { request ->
-                val uploaded = objectMapper.readTree((request as MockClientHttpRequest).bodyAsString)
+                val type = requireNotNull(request.headers.contentType)
+                assertEquals("Bearer file-token", request.headers.getFirst(HttpHeaders.AUTHORIZATION))
+                assertTrue(MediaType.MULTIPART_FORM_DATA.isCompatibleWith(type))
+                val boundary = requireNotNull(type.getParameter("boundary"))
+                val parts = (request as MockClientHttpRequest).bodyAsString.split("--$boundary")
+                val metadata = parts.single { it.contains("name=\"metadata\"") }
+                val uploaded = objectMapper.readTree(metadata.substringAfter("\r\n\r\n"))
                 assertEquals(INSTANCE_ID, uploaded["sourceApplicationInstanceId"].asText())
                 assertEquals(117L, uploaded["sourceApplicationId"].asLong())
-                assertEquals("kartlegging.pdf", uploaded["name"].asText())
+                assertEquals(filename, uploaded["name"].asText())
                 assertEquals("application/pdf", uploaded["type"].asText())
-                assertArrayEquals("%PDF-".toByteArray(), Base64.getDecoder().decode(uploaded["contents"].asText()))
+                val file = parts.single { it.contains("name=\"file\"") }
+                assertEquals(bytes, file.substringAfter("\r\n\r\n").removeSuffix("\r\n"))
                 catalog.verify()
             }.andRespond(response)
     }
 
     private fun expectRegistration(
         version: Long,
-        responseStatus: HttpStatus,
+        response: ResponseCreator,
     ) {
         catalog
             .expect(requestTo("http://catalog/beta/innlandetfylke-no/api/intern-klient/metadata"))
@@ -661,7 +944,7 @@ class ConexusApiTest {
                     )
                 assertEquals(version, metadata.version)
                 registeredMetadata = metadata
-            }.andRespond(withStatus(responseStatus))
+            }.andRespond(response)
     }
 
     private fun readMetadata(): ObjectNode {
