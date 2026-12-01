@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Positive
 import no.novari.flyt.conexus.gateway.JsonText
@@ -18,7 +17,22 @@ data class ConexusMetadata(
     @field:NotNull(message = "metadata er påkrevd")
     val metadata: ConexusMetadataInfo? = null,
     @field:Valid
-    @field:NotEmpty(message = "elements må inneholde feltdefinisjoner")
+    @field:NotNull(message = "elements er påkrevd")
+    val elements: List<ConexusMetadataElement?>? = null,
+    @field:Valid
+    @field:Schema(description = "Valgfri definisjon av samlingen for vedlegg.")
+    val vedlegg: ConexusAttachmentMetadata? = null,
+)
+
+data class ConexusAttachmentMetadata(
+    @field:JsonText
+    @field:NotBlank(message = "vedlegg.id er påkrevd og må ha en verdi")
+    val id: String? = null,
+    @field:JsonText
+    @field:NotBlank(message = "vedlegg.displayName er påkrevd og må ha en verdi")
+    val displayName: String? = null,
+    @field:Valid
+    @field:NotNull(message = "vedlegg.elements er påkrevd")
     val elements: List<ConexusMetadataElement?>? = null,
 )
 

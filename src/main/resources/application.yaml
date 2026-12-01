@@ -6,7 +6,7 @@ novari:
         conexus:
             max-file-size: 200MB
         gateway-starter:
-            max-request-size: 270MB
+            max-request-size: 500MB
             jackson:
                 max-string-length: 100MB
 

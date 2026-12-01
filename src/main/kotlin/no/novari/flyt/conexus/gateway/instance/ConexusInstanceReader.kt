@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.ConstraintViolation
 import jakarta.validation.Validator
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -36,27 +37,37 @@ class ConexusInstanceReader(
         objectMapper
             .readerFor(ConexusInstance::class.java)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
 
     fun <T> withInstance(
         request: HttpServletRequest,
         process: (ConexusInstance) -> T,
     ): T =
-        StagedConexusDocument(fileLimit).use { document ->
-            val instance = read(request, document)
-            val errors = validator.validate(instance).map { it.message }.sorted()
+        StagedConexusDocuments(fileLimit).use { documents ->
+            val instance = read(request, documents)
+            val errors = validator.validate(instance).map(::validationMessage).sorted()
             if (errors.isNotEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, errors.joinToString(". "))
             process(instance)
         }
 
+    private fun validationMessage(error: ConstraintViolation<ConexusInstance>): String {
+        val path = error.propertyPath.toString()
+        if (path.startsWith("hoveddokument.") || path.startsWith("vedlegg[")) {
+            val field = if (path.endsWith(".datoGyldig")) path.removeSuffix("Gyldig") else path
+            return "$field ${error.message}"
+        }
+        return error.message
+    }
+
     private fun read(
         request: HttpServletRequest,
-        document: StagedConexusDocument,
+        documents: StagedConexusDocuments,
     ): ConexusInstance {
         val input = ServletServerHttpRequest(request)
         return try {
             val body = BoundedRequestBody(input.body, requestLimit)
             reader
-                .withAttribute(StagedConexusDocument::class.java, document)
+                .withAttribute(StagedConexusDocuments::class.java, documents)
                 .readValue<ConexusInstance?>(body)
                 ?: throw ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -78,46 +89,55 @@ internal class ConexusBase64Deserializer : StdScalarDeserializer<Path>(Path::cla
         parser: JsonParser,
         context: DeserializationContext,
     ): Path {
-        if (!parser.hasToken(JsonToken.VALUE_STRING)) {
-            throw invalidBase64()
-        }
-        val document = context.getAttribute(StagedConexusDocument::class.java) as StagedConexusDocument
+        val field =
+            parser.parsingContext
+                .pathAsPointer()
+                .toString()
+                .removePrefix("/")
+                .replace(attachmentIndex, "[$1]")
+                .replace('/', '.')
+        if (!parser.hasToken(JsonToken.VALUE_STRING)) throw invalidBase64(field)
+        val documents = context.getAttribute(StagedConexusDocuments::class.java) as StagedConexusDocuments
         return try {
-            document.decode(parser)
+            documents.decode(parser, field)
         } catch (_: JsonParseException) {
-            throw invalidBase64()
+            throw invalidBase64(field)
         } catch (_: IllegalArgumentException) {
-            throw invalidBase64()
+            throw invalidBase64(field)
         }
     }
 
-    private fun invalidBase64() =
-        ResponseStatusException(HttpStatus.BAD_REQUEST, "hoveddokument.filBase64 må inneholde gyldig base64")
+    private fun invalidBase64(field: String) =
+        ResponseStatusException(HttpStatus.BAD_REQUEST, "$field må inneholde gyldig base64")
+
+    private companion object {
+        val attachmentIndex = Regex("/([0-9]+)(?=/)")
+    }
 }
 
-private class StagedConexusDocument(
+private class StagedConexusDocuments(
     private val fileLimit: DataSize,
 ) : AutoCloseable {
-    private var path: Path? = null
+    private val paths = mutableListOf<Path>()
 
-    fun decode(parser: JsonParser): Path {
-        if (path != null) {
-            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "hoveddokument.filBase64 kan bare oppgis én gang")
-        }
+    fun decode(
+        parser: JsonParser,
+        field: String,
+    ): Path {
         val file =
             try {
                 Files.createTempFile("conexus-", ".pdf")
             } catch (_: IOException) {
                 throw stagingFailure()
             }
-        path = file
+        paths.add(file)
 
         val bytes =
             try {
                 Files.newOutputStream(file).use {
                     parser.readBinaryValue(
                         Base64Variants.MIME_NO_LINEFEEDS.withPaddingAllowed(),
-                        BoundedDocument(it, fileLimit),
+                        BoundedDocument(it, fileLimit, field),
                     )
                 }
             } catch (e: JsonParseException) {
@@ -126,24 +146,26 @@ private class StagedConexusDocument(
                 throw stagingFailure()
             }
         if (bytes == 0) {
-            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "hoveddokument.filBase64 kan ikke være tom")
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "$field kan ikke være tom")
         }
         return file
     }
 
     private fun stagingFailure() =
-        ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Kunne ikke mellomlagre hoveddokumentet")
+        ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Kunne ikke mellomlagre dokumentet")
 
     override fun close() {
-        try {
-            path?.let { Files.deleteIfExists(it) }
-        } catch (e: IOException) {
-            logger.warn("Kunne ikke slette midlertidig Conexus-fil", e)
+        paths.forEach { path ->
+            try {
+                Files.deleteIfExists(path)
+            } catch (e: IOException) {
+                logger.warn("Kunne ikke slette midlertidig Conexus-fil", e)
+            }
         }
     }
 
     private companion object {
-        val logger = LoggerFactory.getLogger(StagedConexusDocument::class.java)
+        val logger = LoggerFactory.getLogger(StagedConexusDocuments::class.java)
     }
 }
 
@@ -172,6 +194,7 @@ private class BoundedRequestBody(
 private class BoundedDocument(
     private val output: OutputStream,
     private val limit: DataSize,
+    private val field: String,
 ) : OutputStream() {
     private var remaining = limit.toBytes()
 
@@ -194,7 +217,7 @@ private class BoundedDocument(
         if (remaining < 0) {
             throw ResponseStatusException(
                 HttpStatus.PAYLOAD_TOO_LARGE,
-                "Hoveddokumentet overskrider filgrensen",
+                "$field overskrider filgrensen",
             )
         }
     }

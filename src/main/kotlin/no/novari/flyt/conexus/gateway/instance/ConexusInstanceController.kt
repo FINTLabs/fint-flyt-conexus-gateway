@@ -85,8 +85,10 @@ class ConexusInstanceController(
     }
 
     @Operation(
-        summary = "Send inn et dokument til arkivering",
-        description = "Bruk felt-ID-er fra siste metadataversjon. Hoveddokumentet bruker datasettets File-felt.",
+        summary = "Send inn en instans til arkivering",
+        description =
+            "Bruk felt-ID-er fra siste metadataversjon. Hoveddokument og vedlegg er valgfrie. " +
+                "Hver fil kan være opptil 200 MiB, og hele JSON-forespørselen kan være opptil 500 MiB.",
         requestBody =
             OpenApiRequestBody(
                 required = true,
@@ -110,7 +112,7 @@ class ConexusInstanceController(
             ApiResponse(responseCode = "401", description = "Mangler gyldig tilgangstoken."),
             ApiResponse(responseCode = "403", description = "Kildeapplikasjonen har ikke tilgang."),
             ApiResponse(responseCode = "409", description = "metadataVersion samsvarer ikke med siste versjon."),
-            ApiResponse(responseCode = "413", description = "Hoveddokumentet eller forespørselen er for stor."),
+            ApiResponse(responseCode = "413", description = "En fil eller hele forespørselen er for stor."),
             ApiResponse(
                 responseCode = "422",
                 description = "Ugyldige felt, manglende metadata eller inaktiv integrasjon.",
@@ -127,8 +129,10 @@ class ConexusInstanceController(
         val sourceApplicationId = sourceApplicationAuthorizationService.getSourceApplicationId(authentication)
         return instanceReader.withInstance(request) { instance ->
             val validatedInstance = metadataValidator.validate(sourceApplicationId, instance)
-            val file = ConexusMultipartFile(requireNotNull(instance.hoveddokument))
-            instanceProcessor.processInstance(sourceApplicationId, validatedInstance, listOf(file))
+            val attachments = validatedInstance.attachments?.documents.orEmpty()
+            val documents = listOfNotNull(validatedInstance.mainDocument) + attachments
+            val files = documents.map(::ConexusMultipartFile)
+            instanceProcessor.processInstance(sourceApplicationId, validatedInstance, files)
         }
     }
 

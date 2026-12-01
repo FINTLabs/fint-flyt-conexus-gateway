@@ -10,41 +10,56 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
-private const val MAIN_DOCUMENT_PART = "hoveddokument"
-
 class ConexusInstanceMapper : MultipartInstanceMapper<ValidatedConexusInstance> {
     override fun map(
         sourceApplicationId: Long,
         incomingInstance: ValidatedConexusInstance,
         persistFile: (MultipartFileReference) -> UUID,
     ): InstanceObject {
-        val hoveddokument = requireNotNull(incomingInstance.request.hoveddokument)
-        val filnavn = requireNotNull(hoveddokument.filnavn)
-        val mediatype = requireNotNull(hoveddokument.mediatype)
+        val mainDocumentValues = incomingInstance.mainDocument?.let { mapDocument(it, persistFile) }.orEmpty()
+        val attachments = mutableMapOf<String, Collection<InstanceObject>>()
+        incomingInstance.attachments?.let { collection ->
+            attachments[collection.key] =
+                collection.documents.map { document ->
+                    InstanceObject(valuePerKey = mapDocument(document, persistFile))
+                }
+        }
+
+        return InstanceObject(
+            valuePerKey = incomingInstance.values + mainDocumentValues,
+            objectCollectionPerKey = attachments,
+        )
+    }
+
+    private fun mapDocument(
+        document: ValidatedConexusDocument,
+        persistFile: (MultipartFileReference) -> UUID,
+    ): Map<String, String> {
+        val filnavn = requireNotNull(document.document.filnavn)
+        val mediatype = requireNotNull(document.document.mediatype)
         val fileId =
             persistFile(
                 MultipartFileReference(
-                    partName = MAIN_DOCUMENT_PART,
+                    partName = document.partName,
                     fileName = filnavn,
                     type = MediaType.parseMediaType(mediatype),
                     encoding = "UTF-8",
                 ),
             )
 
-        return InstanceObject(
-            valuePerKey = incomingInstance.values + (incomingInstance.fileKey to fileId.toString()),
-        )
+        return document.values + (document.fileKey to fileId.toString())
     }
 }
 
 internal class ConexusMultipartFile(
-    document: ConexusHoveddokument,
+    document: ValidatedConexusDocument,
 ) : MultipartFile {
-    private val path = requireNotNull(document.filBase64)
-    private val filename = requireNotNull(document.filnavn)
-    private val mediaType = requireNotNull(document.mediatype)
+    private val partName = document.partName
+    private val path = requireNotNull(document.document.filBase64)
+    private val filename = requireNotNull(document.document.filnavn)
+    private val mediaType = requireNotNull(document.document.mediatype)
 
-    override fun getName() = MAIN_DOCUMENT_PART
+    override fun getName() = partName
 
     override fun getOriginalFilename() = filename
 
