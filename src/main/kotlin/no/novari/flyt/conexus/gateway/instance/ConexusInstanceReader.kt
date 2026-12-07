@@ -1,13 +1,5 @@
 package no.novari.flyt.conexus.gateway.instance
 
-import com.fasterxml.jackson.core.Base64Variants
-import com.fasterxml.jackson.core.JsonParseException
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.core.JsonToken
-import com.fasterxml.jackson.databind.DeserializationContext
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.ConstraintViolation
 import jakarta.validation.Validator
@@ -19,6 +11,17 @@ import org.springframework.http.server.ServletServerHttpRequest
 import org.springframework.stereotype.Component
 import org.springframework.util.unit.DataSize
 import org.springframework.web.server.ResponseStatusException
+import tools.jackson.core.Base64Variants
+import tools.jackson.core.JacksonException
+import tools.jackson.core.JsonParser
+import tools.jackson.core.JsonToken
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.core.exc.JacksonIOException
+import tools.jackson.core.exc.StreamReadException
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.deser.std.StdScalarDeserializer
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -37,7 +40,7 @@ class ConexusInstanceReader(
         objectMapper
             .readerFor(ConexusInstance::class.java)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
 
     fun <T> withInstance(
         request: HttpServletRequest,
@@ -73,7 +76,8 @@ class ConexusInstanceReader(
                     HttpStatus.BAD_REQUEST,
                     "Instansforespørselen må inneholde et JSON-objekt",
                 )
-        } catch (e: IOException) {
+        } catch (e: JacksonException) {
+            // Jackson 3 wraps exceptions from deserializers and the bounded stream in unchecked JacksonExceptions.
             val statusException =
                 generateSequence<Throwable>(e) { it.cause }
                     .filterIsInstance<ResponseStatusException>()
@@ -90,7 +94,8 @@ internal class ConexusBase64Deserializer : StdScalarDeserializer<Path>(Path::cla
         context: DeserializationContext,
     ): Path {
         val field =
-            parser.parsingContext
+            parser
+                .streamReadContext()
                 .pathAsPointer()
                 .toString()
                 .removePrefix("/")
@@ -100,7 +105,7 @@ internal class ConexusBase64Deserializer : StdScalarDeserializer<Path>(Path::cla
         val documents = context.getAttribute(StagedConexusDocuments::class.java) as StagedConexusDocuments
         return try {
             documents.decode(parser, field)
-        } catch (_: JsonParseException) {
+        } catch (_: StreamReadException) {
             throw invalidBase64(field)
         } catch (_: IllegalArgumentException) {
             throw invalidBase64(field)
@@ -140,8 +145,10 @@ private class StagedConexusDocuments(
                         BoundedDocument(it, fileLimit, field),
                     )
                 }
-            } catch (e: JsonParseException) {
+            } catch (e: StreamReadException) {
                 throw e
+            } catch (_: JacksonIOException) {
+                throw stagingFailure()
             } catch (_: IOException) {
                 throw stagingFailure()
             }

@@ -5,13 +5,9 @@ novari:
         file-service-url: http://localhost:8091
         history-service-url: http://localhost:8083
         intgr-conf-service-url: http://localhost:8095
-        web-resource-server:
-            security:
-                authorization:
-                    base-url: http://localhost:8086
     kafka:
-        default-replicas: 1
         topic:
+            default-replicas: 1
             org-id: novari-no
 spring:
     kafka:

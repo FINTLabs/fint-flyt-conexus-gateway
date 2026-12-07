@@ -1,7 +1,6 @@
 package no.novari.flyt.conexus.gateway.instance
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.databind.JsonNode
 import no.novari.flyt.gateway.metadata.model.InstanceMetadataContent
 import no.novari.flyt.gateway.metadata.model.InstanceValueMetadata
 import no.novari.flyt.gateway.metadata.model.InstanceValueMetadata.Type
@@ -12,6 +11,7 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
+import tools.jackson.databind.JsonNode
 
 @Service
 class ConexusInstanceMetadataValidator(
@@ -53,7 +53,7 @@ class ConexusInstanceMetadataValidator(
                 requireNotNull(instance.felter).forEach { (key, value) ->
                     val error = fieldError(key, value, typesByKey[key])
                     if (error == null) {
-                        put(key, requireNotNull(value).asText())
+                        put(key, requireNotNull(value).asString())
                     } else {
                         fieldErrors.add(error)
                     }
@@ -153,15 +153,18 @@ class ConexusInstanceMetadataValidator(
         type: Type?,
     ): String? =
         when (type) {
-            Type.STRING -> if (value?.isTextual == true) null else "felter.$key må være en tekstverdi"
+            Type.STRING -> if (value?.isString == true) null else "felter.$key må være en tekstverdi"
+
             // The shared catalog can return Boolean fields from metadata registered outside this gateway.
             Type.BOOLEAN -> "felter.$key har en felttype som Conexus-gatewayen ikke støtter"
+
             Type.FILE -> "felter.$key må sendes som dokument"
+
             null -> "felter.$key finnes ikke i siste metadataversjon"
         }
 
     private fun invalidFields(message: String): Nothing =
-        throw ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, message)
+        throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, message)
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private data class RegisteredMetadata(

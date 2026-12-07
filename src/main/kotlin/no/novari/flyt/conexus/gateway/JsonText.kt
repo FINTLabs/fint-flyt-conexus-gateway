@@ -1,11 +1,11 @@
 package no.novari.flyt.conexus.gateway
 
 import com.fasterxml.jackson.annotation.JacksonAnnotationsInside
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.core.JsonToken
-import com.fasterxml.jackson.databind.DeserializationContext
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize
-import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer
+import tools.jackson.core.JsonParser
+import tools.jackson.core.JsonToken
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.annotation.JsonDeserialize
+import tools.jackson.databind.deser.std.StdScalarDeserializer
 
 @Target(AnnotationTarget.FIELD)
 @Retention(AnnotationRetention.RUNTIME)
@@ -19,7 +19,7 @@ internal class JsonTextDeserializer : StdScalarDeserializer<String>(String::clas
         context: DeserializationContext,
     ): String =
         if (parser.hasToken(JsonToken.VALUE_STRING)) {
-            parser.text
+            parser.string
         } else {
             context.reportInputMismatch(String::class.java, "Expected a JSON string")
         }

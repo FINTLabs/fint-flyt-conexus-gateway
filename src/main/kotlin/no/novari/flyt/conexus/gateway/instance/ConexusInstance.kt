@@ -1,8 +1,6 @@
 package no.novari.flyt.conexus.gateway.instance
 
 import com.fasterxml.jackson.annotation.JsonIgnore
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
@@ -12,6 +10,8 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import no.novari.flyt.conexus.gateway.JsonText
 import no.novari.flyt.conexus.gateway.metadata.MetadataVersionDeserializer
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.annotation.JsonDeserialize
 import java.nio.file.Path
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
