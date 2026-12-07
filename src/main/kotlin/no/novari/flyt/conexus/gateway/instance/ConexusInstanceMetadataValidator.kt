@@ -36,20 +36,17 @@ class ConexusInstanceMetadataValidator(
                 ?.valueFields()
                 .orEmpty()
                 .associate { it.key to it.type }
-        val fileKey =
-            typesByKey.entries
-                .singleOrNull { it.value == Type.FILE }
-                ?.key ?: invalidFields("Metadatasettet må ha nøyaktig ett File-felt for hoveddokumentet")
-        val document = requireNotNull(instance.hoveddokument)
         val envelopeValues =
-            mapOf(
-                "sourceApplicationInstanceId" to requireNotNull(instance.sourceApplicationInstanceId),
-                "dokumenttype" to dokumenttype,
-                "hovedDokumentTittel" to requireNotNull(document.tittel),
-                "hovedDokumentDato" to requireNotNull(document.dato),
-                "hovedDokumentFilnavn" to requireNotNull(document.filnavn),
-                "hovedDokumentMediatype" to requireNotNull(document.mediatype),
-            )
+            buildMap {
+                put("sourceApplicationInstanceId", requireNotNull(instance.sourceApplicationInstanceId))
+                put("dokumenttype", dokumenttype)
+                instance.hoveddokument?.let { document ->
+                    put("hovedDokumentTittel", requireNotNull(document.tittel))
+                    put("hovedDokumentDato", requireNotNull(document.dato))
+                    put("hovedDokumentFilnavn", requireNotNull(document.filnavn))
+                    put("hovedDokumentMediatype", requireNotNull(document.mediatype))
+                }
+            }
         val fieldErrors = mutableListOf<String>()
         val values =
             buildMap {
@@ -72,7 +69,58 @@ class ConexusInstanceMetadataValidator(
             }
         if (fieldErrors.isNotEmpty()) invalidFields(fieldErrors.joinToString(". "))
 
-        return ValidatedConexusInstance(instance, values, fileKey)
+        val mainDocument =
+            instance.hoveddokument?.let { document ->
+                val fileKey = fileKey(document, typesByKey, "hoveddokument", defaultKey = "hovedDokumentFil")
+                ValidatedConexusDocument(document, fileKey, "hoveddokument")
+            }
+        return ValidatedConexusInstance(instance, values, mainDocument, validateAttachments(instance, metadata))
+    }
+
+    private fun validateAttachments(
+        instance: ConexusInstance,
+        metadata: RegisteredMetadata,
+    ): ValidatedConexusAttachments? {
+        val attachments = instance.vedlegg.orEmpty()
+        if (attachments.isEmpty()) return null
+
+        val collection =
+            metadata.instanceMetadata
+                ?.instanceObjectCollectionMetadata
+                ?.singleOrNull()
+                ?: invalidFields("Vedlegg må være definert som en samling i siste metadataversjon")
+        val types = collection.objectMetadata.valueFields().associate { it.key to it.type }
+        val documents =
+            attachments.mapIndexed { index, item ->
+                val document = requireNotNull(item)
+                val path = "vedlegg[$index]"
+                val fileKey = fileKey(document, types, path)
+                val values =
+                    mapOf(
+                        "tittel" to requireNotNull(document.tittel),
+                        "dato" to requireNotNull(document.dato),
+                        "filnavn" to requireNotNull(document.filnavn),
+                        "mediatype" to requireNotNull(document.mediatype),
+                    ).filterKeys { types[it] == Type.STRING }
+                ValidatedConexusDocument(document, fileKey, path, values)
+            }
+        return ValidatedConexusAttachments(collection.key, documents)
+    }
+
+    private fun fileKey(
+        document: ConexusDokument,
+        types: Map<String, Type>,
+        path: String,
+        defaultKey: String? = null,
+    ): String {
+        val key =
+            document.feltId
+                ?: defaultKey?.takeIf { types[it] == Type.FILE }
+                ?: types.entries.singleOrNull { it.value == Type.FILE }?.key
+        if (key == null || types[key] != Type.FILE) {
+            invalidFields("$path.feltId må vise til et entydig File-felt i siste metadataversjon")
+        }
+        return key
     }
 
     private fun getLatestMetadata(
@@ -106,8 +154,9 @@ class ConexusInstanceMetadataValidator(
     ): String? =
         when (type) {
             Type.STRING -> if (value?.isTextual == true) null else "felter.$key må være en tekstverdi"
-            Type.BOOLEAN -> if (value?.isBoolean == true) null else "felter.$key må være true eller false"
-            Type.FILE -> "felter.$key må sendes i hoveddokument"
+            // The shared catalog can return Boolean fields from metadata registered outside this gateway.
+            Type.BOOLEAN -> "felter.$key har en felttype som Conexus-gatewayen ikke støtter"
+            Type.FILE -> "felter.$key må sendes som dokument"
             null -> "felter.$key finnes ikke i siste metadataversjon"
         }
 
@@ -124,5 +173,18 @@ class ConexusInstanceMetadataValidator(
 data class ValidatedConexusInstance(
     val request: ConexusInstance,
     val values: Map<String, String>,
+    val mainDocument: ValidatedConexusDocument?,
+    val attachments: ValidatedConexusAttachments?,
+)
+
+data class ValidatedConexusAttachments(
+    val key: String,
+    val documents: List<ValidatedConexusDocument>,
+)
+
+data class ValidatedConexusDocument(
+    val document: ConexusDokument,
     val fileKey: String,
+    val partName: String,
+    val values: Map<String, String> = emptyMap(),
 )
