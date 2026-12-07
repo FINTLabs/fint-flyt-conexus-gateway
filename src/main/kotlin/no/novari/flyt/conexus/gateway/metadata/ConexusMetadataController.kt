@@ -9,13 +9,12 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import jakarta.validation.Valid
 import no.novari.flyt.conexus.gateway.BEARER_AUTH
-import no.novari.flyt.webresourceserver.UrlPaths.EXTERNAL_API
-import no.novari.flyt.webresourceserver.security.client.sourceapplication.SourceApplicationAuthorizationService
+import no.novari.flyt.security.SourceApplication
+import no.novari.flyt.security.UrlPaths.EXTERNAL_API
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -31,7 +30,6 @@ import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiRequestBod
 class ConexusMetadataController(
     @param:Qualifier("intgrConfRestClient")
     private val catalog: RestClient,
-    private val sourceApplicationAuthorizationService: SourceApplicationAuthorizationService,
     private val mapper: ConexusMetadataMapper,
     private val validator: ConexusMetadataValidator,
 ) {
@@ -69,13 +67,12 @@ class ConexusMetadataController(
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
     fun postMetadata(
         @Valid @RequestBody metadata: ConexusMetadata,
-        @Parameter(hidden = true) authentication: Authentication,
     ): ResponseEntity<Void> {
         validator.validate(metadata)?.let { errors ->
-            throw ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, errors.joinToString("; "))
+            throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, errors.joinToString("; "))
         }
 
-        val sourceApplicationId = sourceApplicationAuthorizationService.getSourceApplicationId(authentication)
+        val sourceApplicationId = SourceApplication.CONEXUS.id
         val integrationMetadata = mapper.toIntegrationMetadata(sourceApplicationId, metadata)
 
         val response =

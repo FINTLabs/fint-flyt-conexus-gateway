@@ -12,12 +12,11 @@ import no.novari.flyt.conexus.gateway.BEARER_AUTH
 import no.novari.flyt.gateway.instance.HistoryClient
 import no.novari.flyt.gateway.instance.InstanceProcessor
 import no.novari.flyt.gateway.instance.error.ErrorResponse
-import no.novari.flyt.webresourceserver.UrlPaths.EXTERNAL_API
-import no.novari.flyt.webresourceserver.security.client.sourceapplication.SourceApplicationAuthorizationService
+import no.novari.flyt.security.SourceApplication
+import no.novari.flyt.security.UrlPaths.EXTERNAL_API
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -34,7 +33,6 @@ import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiRequestBod
 class ConexusInstanceController(
     private val instanceProcessor: InstanceProcessor<ValidatedConexusInstance>,
     private val metadataValidator: ConexusInstanceMetadataValidator,
-    private val sourceApplicationAuthorizationService: SourceApplicationAuthorizationService,
     private val historyClient: HistoryClient,
 ) {
     @Operation(
@@ -68,13 +66,11 @@ class ConexusInstanceController(
     )
     @GetMapping("/{sourceApplicationInstanceId}/status", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun getCaseStatus(
-        @Parameter(hidden = true) authentication: Authentication,
         @PathVariable sourceApplicationInstanceId: String,
     ): ConexusCaseStatus {
-        val sourceApplicationId = sourceApplicationAuthorizationService.getSourceApplicationId(authentication)
         val archiveCaseId =
             try {
-                historyClient.getArchiveInstanceId(sourceApplicationId, sourceApplicationInstanceId)
+                historyClient.getArchiveInstanceId(SourceApplication.CONEXUS.id, sourceApplicationInstanceId)
             } catch (_: RestClientException) {
                 throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke slå opp saksnummer i Flyt")
             }
@@ -121,9 +117,8 @@ class ConexusInstanceController(
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
     fun postInstance(
         @Valid @RequestBody instance: ConexusInstance,
-        @Parameter(hidden = true) authentication: Authentication,
     ): ResponseEntity<Void> {
-        val sourceApplicationId = sourceApplicationAuthorizationService.getSourceApplicationId(authentication)
+        val sourceApplicationId = SourceApplication.CONEXUS.id
         val validatedInstance = metadataValidator.validate(sourceApplicationId, instance)
         return instanceProcessor.processInstance(sourceApplicationId, validatedInstance)
     }

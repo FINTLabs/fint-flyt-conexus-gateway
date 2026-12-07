@@ -1,10 +1,5 @@
 package no.novari.flyt.conexus.gateway.metadata
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.core.JsonToken
-import com.fasterxml.jackson.databind.DeserializationContext
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize
-import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -12,14 +7,18 @@ import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Positive
 import no.novari.flyt.conexus.gateway.JsonText
+import tools.jackson.core.JsonParser
+import tools.jackson.core.JsonToken
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.annotation.JsonDeserialize
+import tools.jackson.databind.deser.std.StdScalarDeserializer
 
 data class ConexusMetadata(
     @field:Valid
     @field:NotNull(message = "metadata er påkrevd")
     val metadata: ConexusMetadataInfo? = null,
-    @field:Valid
     @field:NotEmpty(message = "elements må inneholde feltdefinisjoner")
-    val elements: List<ConexusMetadataElement?>? = null,
+    val elements: List<@Valid ConexusMetadataElement?>? = null,
 )
 
 data class ConexusMetadataInfo(

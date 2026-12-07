@@ -1,11 +1,6 @@
 fint:
     application-id: fint-flyt-conexus-gateway
 
-logging:
-    level:
-        no.novari.cache.ehcache.FintEhCacheEventLogger: WARN
-        no.novari.flyt.webresourceserver: DEBUG
-
 server:
     error:
         include-message: always
@@ -16,7 +11,7 @@ spring:
         include:
             - flyt-kafka
             - flyt-logging
-            - flyt-web-resource-server
+            - flyt-security
             - flyt-file-client
             - flyt-authorization-client
 

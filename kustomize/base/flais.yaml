@@ -40,6 +40,11 @@ spec:
                 secretKeyRef:
                     name: fint-flyt-authorization-oauth2-client
                     key: fint.sso.client-secret
+        -   name: fint.flyt.conexus.sso.client-id
+            valueFrom:
+                secretKeyRef:
+                    name: fint-flyt-conexus-oauth2-client
+                    key: fint.flyt.conexus.sso.client-id
     envFrom:
         -   secretRef:
                 name: fint-flyt-file-oauth2-client

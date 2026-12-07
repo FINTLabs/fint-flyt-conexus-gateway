@@ -1,0 +1,6 @@
+novari:
+    flyt:
+        security:
+            external:
+                paths: /api/conexus/**
+                source-application: CONEXUS
