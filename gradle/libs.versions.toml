@@ -1,6 +1,6 @@
 [versions]
 spring-boot = "4.2.0"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 flyt-gateway-starter = "6.0.0"
 logstash-logback-encoder = "9.0"
 mockito-kotlin = "6.4.0"
