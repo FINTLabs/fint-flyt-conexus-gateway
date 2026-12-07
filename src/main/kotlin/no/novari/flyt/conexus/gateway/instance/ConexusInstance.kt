@@ -12,9 +12,9 @@ import no.novari.flyt.conexus.gateway.JsonText
 import no.novari.flyt.conexus.gateway.metadata.MetadataVersionDeserializer
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.annotation.JsonDeserialize
+import java.nio.file.Path
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
-import java.util.Base64
 
 data class ConexusInstance(
     @field:JsonText
@@ -38,49 +38,46 @@ data class ConexusInstance(
     @field:Schema(description = "Feltverdier med ID-er fra siste metadataversjon.")
     val felter: Map<String, JsonNode?>? = null,
     @field:Valid
-    @field:NotNull(message = "hoveddokument er påkrevd")
-    val hoveddokument: ConexusHoveddokument? = null,
-)
+    val hoveddokument: ConexusDokument? = null,
+    @field:Valid
+    val vedlegg: List<ConexusDokument?>? = null,
+) {
+    @JsonIgnore
+    @AssertTrue(message = "vedlegg må inneholde dokumentobjekter")
+    fun isVedleggGyldig(): Boolean = vedlegg.orEmpty().none { it == null }
+}
 
-data class ConexusHoveddokument(
+data class ConexusDokument(
     @field:JsonText
-    @field:NotNull(message = "hoveddokument.tittel er påkrevd")
+    @field:Schema(description = "ID for filfeltet i metadata. Kan utelates ved entydig filfelt.")
+    val feltId: String? = null,
+    @field:JsonText
+    @field:NotNull(message = "er påkrevd")
     val tittel: String? = null,
     @field:JsonText
-    @field:NotNull(message = "hoveddokument.dato er påkrevd")
+    @field:NotNull(message = "er påkrevd")
     @field:Schema(format = "date")
     val dato: String? = null,
     @field:JsonText
-    @field:NotNull(message = "hoveddokument.filnavn er påkrevd")
+    @field:NotNull(message = "er påkrevd")
     val filnavn: String? = null,
     @field:JsonText
-    @field:NotNull(message = "hoveddokument.mediatype er påkrevd")
-    @field:Pattern(regexp = "application/pdf", message = "hoveddokument.mediatype må være application/pdf")
+    @field:NotNull(message = "er påkrevd")
+    @field:Pattern(regexp = "application/pdf", message = "må være application/pdf")
     val mediatype: String? = null,
-    @field:JsonText
-    @field:NotNull(message = "hoveddokument.filBase64 er påkrevd")
-    @field:Schema(format = "byte", description = "Hoveddokumentet som base64-kodet PDF/A.")
-    val filBase64: String? = null,
+    @field:JsonDeserialize(using = ConexusBase64Deserializer::class)
+    @field:NotNull(message = "er påkrevd")
+    @field:Schema(type = "string", format = "byte", description = "Dokumentet som base64-kodet PDF/A.")
+    val filBase64: Path? = null,
 ) {
     @JsonIgnore
-    @AssertTrue(message = "hoveddokument.dato må være en gyldig ISO 8601-dato")
+    @AssertTrue(message = "må være en gyldig ISO 8601-dato")
     fun isDatoGyldig(): Boolean {
         val verdi = dato ?: return true
         return try {
             LocalDate.parse(verdi)
             true
         } catch (_: DateTimeParseException) {
-            false
-        }
-    }
-
-    @JsonIgnore
-    @AssertTrue(message = "hoveddokument.filBase64 må inneholde gyldig base64")
-    fun isFilBase64Gyldig(): Boolean {
-        val verdi = filBase64 ?: return true
-        return try {
-            Base64.getDecoder().decode(verdi).isNotEmpty()
-        } catch (_: IllegalArgumentException) {
             false
         }
     }

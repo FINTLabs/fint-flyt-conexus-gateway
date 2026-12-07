@@ -75,13 +75,15 @@ C4Component
     UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 ```
 
-- **ConexusInstanceController:** `POST /api/conexus/instances` takes a document with `felter` and `hoveddokument`.
-  `ConexusInstanceMetadataValidator` reads the latest metadata version from intgr-conf-service through the starter's
-  `intgrConfRestClient` and checks the version, field IDs and types before the file is uploaded.
+- **ConexusInstanceController:** `POST /api/conexus/instances` takes `felter` and optional `hoveddokument` and `vedlegg`.
+  `ConexusInstanceReader` streams the JSON and stages each base64 document on disk (200 MiB per file, 500 MiB per
+  request). `ConexusInstanceMetadataValidator` reads the latest metadata version from intgr-conf-service through the
+  starter's `intgrConfRestClient` and checks the version, field IDs and types before the files are uploaded.
   `GET /api/conexus/instances/{sourceApplicationInstanceId}/status` reads the case number from history-service through
   the starter's `HistoryClient`, always for source application `CONEXUS`.
-- **ConexusInstanceProcessorConfiguration:** creates the `InstanceProcessor` with `dokumenttype` as integration ID and
-  `dokumentId` as instance ID.
+- **ConexusInstanceProcessorConfiguration:** creates the `MultipartInstanceProcessor` with `dokumenttype` as integration
+  ID and `sourceApplicationInstanceId` as instance ID, and a file client that streams to file-service. The starter's
+  `fileRestClient` uses an interceptor for the token, which makes Spring buffer the whole body.
 - **ConexusInstanceMapper:** maps the fields to the keys of the latest metadata and stores the main document through the
   `persistFile` callback.
 - **ConexusMetadataController:** `POST /api/conexus/metadata` validates a metadata version with

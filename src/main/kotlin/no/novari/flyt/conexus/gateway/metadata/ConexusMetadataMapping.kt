@@ -4,6 +4,7 @@ import no.novari.flyt.gateway.metadata.IntegrationMetadataMapper
 import no.novari.flyt.gateway.metadata.IntegrationMetadataValidator
 import no.novari.flyt.gateway.metadata.model.InstanceMetadataCategory
 import no.novari.flyt.gateway.metadata.model.InstanceMetadataContent
+import no.novari.flyt.gateway.metadata.model.InstanceObjectCollectionMetadata
 import no.novari.flyt.gateway.metadata.model.InstanceValueMetadata
 import no.novari.flyt.gateway.metadata.model.IntegrationMetadata
 import org.springframework.stereotype.Service
@@ -38,6 +39,8 @@ class ConexusMetadataMapper : IntegrationMetadataMapper<ConexusMetadata> {
             instanceMetadata =
                 InstanceMetadataContent(
                     instanceValueMetadata = other,
+                    instanceObjectCollectionMetadata =
+                        listOfNotNull(incomingMetadata.vedlegg?.let(::toAttachmentMetadata)),
                     categories =
                         if (mainDocument.isEmpty()) {
                             emptyList()
@@ -53,6 +56,18 @@ class ConexusMetadataMapper : IntegrationMetadataMapper<ConexusMetadata> {
         )
     }
 
+    private fun toAttachmentMetadata(collection: ConexusAttachmentMetadata): InstanceObjectCollectionMetadata {
+        val elements = requireNotNull(collection.elements)
+        return InstanceObjectCollectionMetadata(
+            key = requireNotNull(collection.id),
+            displayName = requireNotNull(collection.displayName),
+            objectMetadata =
+                InstanceMetadataContent(
+                    instanceValueMetadata = elements.map { toValueMetadata(requireNotNull(it)) },
+                ),
+        )
+    }
+
     private fun toValueMetadata(element: ConexusMetadataElement): InstanceValueMetadata =
         InstanceValueMetadata(
             key = requireNotNull(element.id),
@@ -63,22 +78,33 @@ class ConexusMetadataMapper : IntegrationMetadataMapper<ConexusMetadata> {
 
 @Service
 class ConexusMetadataValidator : IntegrationMetadataValidator<ConexusMetadata> {
-    override fun validate(incomingMetadata: ConexusMetadata): List<String>? {
-        val seen = mutableSetOf<String>()
-        val errors =
-            buildList {
-                incomingMetadata.elements.orEmpty().forEachIndexed { index, element ->
-                    if (element == null) {
-                        add("elements[$index] må være en feltdefinisjon")
-                        return@forEachIndexed
-                    }
-                    val id = element.id
-                    if (id != null && !seen.add(id)) add("elements[$index].id dupliserer $id")
-                    if (element.type != "String" && element.type != "File") {
-                        add("elements[$index].type må være String eller File")
-                    }
+    override fun validate(incomingMetadata: ConexusMetadata): List<String>? =
+        buildList {
+            val elements = incomingMetadata.elements.orEmpty()
+            val attachments = incomingMetadata.vedlegg
+            addAll(validateElements("elements", elements))
+            if (attachments != null) {
+                if (elements.any { it?.id == attachments.id }) add("vedlegg.id dupliserer en felt-ID i elements")
+                addAll(validateElements("vedlegg.elements", attachments.elements.orEmpty()))
+            }
+        }.takeIf { it.isNotEmpty() }
+
+    private fun validateElements(
+        path: String,
+        elements: List<ConexusMetadataElement?>,
+    ): List<String> =
+        buildList {
+            val seen = mutableSetOf<String>()
+            elements.forEachIndexed { index, element ->
+                if (element == null) {
+                    add("$path[$index] må være en feltdefinisjon")
+                    return@forEachIndexed
+                }
+                val id = element.id
+                if (id != null && !seen.add(id)) add("$path[$index].id dupliserer $id")
+                if (element.type != "String" && element.type != "File") {
+                    add("$path[$index].type må være String eller File")
                 }
             }
-        return errors.takeIf { it.isNotEmpty() }
-    }
+        }
 }

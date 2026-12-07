@@ -7,10 +7,10 @@ import io.swagger.v3.oas.annotations.media.ExampleObject
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
-import jakarta.validation.Valid
+import jakarta.servlet.http.HttpServletRequest
 import no.novari.flyt.conexus.gateway.BEARER_AUTH
 import no.novari.flyt.gateway.instance.HistoryClient
-import no.novari.flyt.gateway.instance.InstanceProcessor
+import no.novari.flyt.gateway.instance.MultipartInstanceProcessor
 import no.novari.flyt.gateway.instance.error.ErrorResponse
 import no.novari.flyt.security.SourceApplication
 import no.novari.flyt.security.UrlPaths.EXTERNAL_API
@@ -20,7 +20,6 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.client.RestClientException
@@ -31,9 +30,10 @@ import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiRequestBod
 @RestController
 @RequestMapping("$EXTERNAL_API/conexus/instances")
 class ConexusInstanceController(
-    private val instanceProcessor: InstanceProcessor<ValidatedConexusInstance>,
+    private val instanceProcessor: MultipartInstanceProcessor<ValidatedConexusInstance>,
     private val metadataValidator: ConexusInstanceMetadataValidator,
     private val historyClient: HistoryClient,
+    private val instanceReader: ConexusInstanceReader,
 ) {
     @Operation(
         summary = "Hent saksnummer for en instans",
@@ -81,8 +81,10 @@ class ConexusInstanceController(
     }
 
     @Operation(
-        summary = "Send inn et dokument til arkivering",
-        description = "Bruk felt-ID-er fra siste metadataversjon. Hoveddokumentet bruker datasettets File-felt.",
+        summary = "Send inn en instans til arkivering",
+        description =
+            "Bruk felt-ID-er fra siste metadataversjon. Hoveddokument og vedlegg er valgfrie. " +
+                "Hver fil kan være opptil 200 MiB, og hele JSON-forespørselen kan være opptil 500 MiB.",
         requestBody =
             OpenApiRequestBody(
                 required = true,
@@ -106,6 +108,7 @@ class ConexusInstanceController(
             ApiResponse(responseCode = "401", description = "Mangler gyldig tilgangstoken."),
             ApiResponse(responseCode = "403", description = "Kildeapplikasjonen har ikke tilgang."),
             ApiResponse(responseCode = "409", description = "metadataVersion samsvarer ikke med siste versjon."),
+            ApiResponse(responseCode = "413", description = "En fil eller hele forespørselen er for stor."),
             ApiResponse(
                 responseCode = "422",
                 description = "Ugyldige felt, manglende metadata eller inaktiv integrasjon.",
@@ -115,12 +118,15 @@ class ConexusInstanceController(
         ],
     )
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
-    fun postInstance(
-        @Valid @RequestBody instance: ConexusInstance,
-    ): ResponseEntity<Void> {
+    fun postInstance(request: HttpServletRequest): ResponseEntity<Void> {
         val sourceApplicationId = SourceApplication.CONEXUS.id
-        val validatedInstance = metadataValidator.validate(sourceApplicationId, instance)
-        return instanceProcessor.processInstance(sourceApplicationId, validatedInstance)
+        return instanceReader.withInstance(request) { instance ->
+            val validatedInstance = metadataValidator.validate(sourceApplicationId, instance)
+            val attachments = validatedInstance.attachments?.documents.orEmpty()
+            val documents = listOfNotNull(validatedInstance.mainDocument) + attachments
+            val files = documents.map(::ConexusMultipartFile)
+            instanceProcessor.processInstance(sourceApplicationId, validatedInstance, files)
+        }
     }
 
     private companion object {

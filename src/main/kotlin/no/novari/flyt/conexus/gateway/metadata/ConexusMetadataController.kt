@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
 import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiRequestBody
 
@@ -37,7 +38,7 @@ class ConexusMetadataController(
         summary = "Registrer en ny metadataversjon for en dokumenttype",
         description =
             "Conexus definerer feltene. Send hele metadatasettet med en ny metadata.version når felter legges til, " +
-                "endres eller fjernes.",
+                "endres eller fjernes. Definer vedleggssamlingen dersom instanser skal ha vedlegg.",
         requestBody =
             OpenApiRequestBody(
                 required = true,
@@ -89,6 +90,8 @@ class ConexusMetadataController(
                     HttpStatus.CONFLICT,
                     "Metadataversjon ${integrationMetadata.version} finnes allerede",
                 )
+            } catch (_: RestClientException) {
+                throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke registrere metadataversjonen i Flyt")
             }
 
         if (response.statusCode != HttpStatus.CREATED) {

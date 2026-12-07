@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.springdoc.openapi.webmvc.api)
 
     implementation(libs.flyt.gateway.starter)
+    // The streaming file client builds its own request factory with Boot's HTTP client settings.
+    implementation("org.springframework.boot:spring-boot-http-client")
 
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly(libs.logstash.logback.encoder)
