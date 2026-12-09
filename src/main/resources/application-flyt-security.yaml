@@ -4,3 +4,17 @@ novari:
             external:
                 paths: /api/conexus/**
                 source-application: CONEXUS
+            # Swagger UI under /api, so only exact routes may be public. SwaggerAccessTest fails if the UI needs another.
+            public-paths:
+                - /api/conexus/swagger-ui
+                - /api/conexus/swagger-ui/index.html
+                - /api/conexus/swagger-ui/index.css
+                - /api/conexus/swagger-ui/swagger-ui.css
+                - /api/conexus/swagger-ui/swagger-ui-bundle.js
+                - /api/conexus/swagger-ui/swagger-ui-standalone-preset.js
+                - /api/conexus/swagger-ui/swagger-initializer.js
+                - /api/conexus/swagger-ui/favicon-16x16.png
+                - /api/conexus/swagger-ui/favicon-32x32.png
+                - /api/conexus/v3/api-docs
+                - /api/conexus/v3/api-docs/swagger-config
+                - /api/conexus/v3/api-docs.yaml

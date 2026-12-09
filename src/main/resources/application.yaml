@@ -31,5 +31,7 @@ spring:
 
 springdoc:
     paths-to-match: /api/conexus/**
+    swagger-ui:
+        path: /api/conexus/swagger-ui
     api-docs:
         path: /api/conexus/v3/api-docs
