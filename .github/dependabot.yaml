@@ -45,8 +45,8 @@ updates:
           - dependency-name: "org.springframework*"
             update-types:
                 - "version-update:semver-major"
-          # Springdoc 3.x requires Spring Boot 4. Keep 2.x while the gateway uses Boot 3.5.
-          - dependency-name: "org.springdoc:springdoc-openapi-starter-webmvc-api"
+          # Springdoc majors follow Spring Boot majors.
+          - dependency-name: "org.springdoc:springdoc-openapi-starter-webmvc-ui"
             update-types:
                 - "version-update:semver-major"
           - dependency-name: "jvm"

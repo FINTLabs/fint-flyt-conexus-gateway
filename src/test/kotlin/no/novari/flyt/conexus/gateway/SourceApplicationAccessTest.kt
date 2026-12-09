@@ -14,7 +14,6 @@ import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import java.time.Instant
 
@@ -74,17 +73,6 @@ class SourceApplicationAccessTest {
                 .response.status
 
         assertThat(status).isEqualTo(expectedStatus)
-    }
-
-    @Test
-    fun `the OpenAPI document needs a token, as before`() {
-        val status =
-            mvc
-                .perform(get("$CONTEXT_PATH/api/conexus/v3/api-docs").contextPath(CONTEXT_PATH))
-                .andReturn()
-                .response.status
-
-        assertThat(status).isEqualTo(401)
     }
 }
 

@@ -89,4 +89,4 @@ C4Component
 - **ConexusMetadataController:** `POST /api/conexus/metadata` validates a metadata version with
   `ConexusMetadataValidator`, maps it with `ConexusMetadataMapper` and registers it directly in intgr-conf-service
   (`409` if the version exists).
-- **OpenAPI:** `/api/conexus/v3/api-docs`, behind the same token as the API.
+- **Swagger UI:** `/api/conexus/swagger-ui`, public through the exact routes in `novari.flyt.security.public-paths`.

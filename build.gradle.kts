@@ -63,7 +63,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
-    implementation(libs.springdoc.openapi.webmvc.api)
+    implementation(libs.springdoc.openapi.webmvc.ui)
 
     implementation(libs.flyt.gateway.starter)
     // The streaming file client builds its own request factory with Boot's HTTP client settings.
