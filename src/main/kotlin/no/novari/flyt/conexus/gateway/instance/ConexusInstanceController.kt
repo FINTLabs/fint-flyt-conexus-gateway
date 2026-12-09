@@ -40,8 +40,11 @@ class ConexusInstanceController(
         description = "Returnerer saksnummeret i arkivet når det er tilgjengelig for instansen.",
         responses = [
             ApiResponse(responseCode = "200", description = "Saksnummer funnet."),
-            ApiResponse(responseCode = "401", description = "Mangler gyldig tilgangstoken.", content = [Content()]),
-            ApiResponse(responseCode = "403", description = "Mangler kildetilgang.", content = [Content()]),
+            ApiResponse(
+                responseCode = "401",
+                description = "Mangler gyldig tilgangstoken, eller tokenet tilhører en annen klient.",
+                content = [Content()],
+            ),
             ApiResponse(
                 responseCode = "404",
                 description = "Ingen saksreferanse er tilgjengelig for instansen.",
@@ -105,8 +108,10 @@ class ConexusInstanceController(
         responses = [
             ApiResponse(responseCode = "202", description = "Instansen er akseptert for behandling."),
             ApiResponse(responseCode = "400", description = "Ugyldig JSON eller feltverdi."),
-            ApiResponse(responseCode = "401", description = "Mangler gyldig tilgangstoken."),
-            ApiResponse(responseCode = "403", description = "Kildeapplikasjonen har ikke tilgang."),
+            ApiResponse(
+                responseCode = "401",
+                description = "Mangler gyldig tilgangstoken, eller tokenet tilhører en annen klient.",
+            ),
             ApiResponse(responseCode = "409", description = "metadataVersion samsvarer ikke med siste versjon."),
             ApiResponse(responseCode = "413", description = "En fil eller hele forespørselen er for stor."),
             ApiResponse(

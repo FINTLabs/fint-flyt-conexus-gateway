@@ -58,8 +58,10 @@ class ConexusMetadataController(
         responses = [
             ApiResponse(responseCode = "202", description = "Metadataversjonen er registrert i Flyt."),
             ApiResponse(responseCode = "400", description = "Ugyldig JSON eller feltverdi."),
-            ApiResponse(responseCode = "401", description = "Mangler gyldig tilgangstoken."),
-            ApiResponse(responseCode = "403", description = "Kildeapplikasjonen har ikke tilgang."),
+            ApiResponse(
+                responseCode = "401",
+                description = "Mangler gyldig tilgangstoken, eller tokenet tilhører en annen klient.",
+            ),
             ApiResponse(responseCode = "409", description = "Metadataversjonen finnes allerede."),
             ApiResponse(responseCode = "422", description = "Ugyldige feltdefinisjoner i metadatasettet."),
             ApiResponse(responseCode = "502", description = "Flyt returnerte et uventet svar ved registrering."),
