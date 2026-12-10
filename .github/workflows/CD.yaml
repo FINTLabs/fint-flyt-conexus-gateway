@@ -14,5 +14,6 @@ jobs:
             deploy-targets: |
                 [
                   {"org":"innlandetfylke-no","cluster":"aks-beta-fint-2021-11-23"},
+                  {"org":"innlandetfylke-no","cluster":"aks-api-fint-2022-02-08"},
                 ]
         secrets: inherit
