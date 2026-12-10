@@ -1,0 +1,623 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FINT Flyt Conexus Gateway",
+    "version": "0.2"
+  },
+  "paths": {
+    "/api/conexus/instances": {
+      "post": {
+        "description": "Bruk felt-ID-er fra siste metadataversjon. Hoveddokument og vedlegg er valgfrie. Hver fil kan være opptil 200 MiB, og hele JSON-forespørselen kan være opptil 500 MiB.",
+        "operationId": "postInstance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "Kartlegging": {
+                  "description": "Syntetiske testdata med forkortet filinnhold.",
+                  "value": {
+                    "sourceApplicationInstanceId": "5a0d2892-9a48-4bef-ae6a-ef8f90bfbe42",
+                    "dokumenttype": "kartlegging",
+                    "metadataVersion": 1,
+                    "felter": {
+                      "elevFnr": "test-identifikator",
+                      "elevNavn": "Test Elev",
+                      "elevId": "134",
+                      "skoleOrgnr": "901234567",
+                      "skoleNavn": "Testskolen",
+                      "sakNokkel": "assessment-901234567-134"
+                    },
+                    "hoveddokument": {
+                      "tittel": "Kartlegging",
+                      "dato": "2026-06-14",
+                      "filnavn": "kartlegging.pdf",
+                      "mediatype": "application/pdf",
+                      "filBase64": "JVBERi0="
+                    }
+                  }
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ConexusInstance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Instansen er akseptert for behandling."
+          },
+          "400": {
+            "description": "Ugyldig JSON eller feltverdi."
+          },
+          "401": {
+            "description": "Mangler gyldig tilgangstoken, eller tokenet tilhører en annen klient."
+          },
+          "409": {
+            "description": "metadataVersion samsvarer ikke med siste versjon."
+          },
+          "413": {
+            "description": "En fil eller hele forespørselen er for stor."
+          },
+          "422": {
+            "description": "Ugyldige felt, manglende metadata eller inaktiv integrasjon."
+          },
+          "500": {
+            "description": "Filopplasting eller videresending feilet."
+          },
+          "502": {
+            "description": "Oppslag av siste metadataversjon feilet."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send inn en instans til arkivering",
+        "tags": [
+          "conexus-instance-controller"
+        ]
+      }
+    },
+    "/api/conexus/instances/{sourceApplicationInstanceId}/status": {
+      "get": {
+        "description": "Returnerer saksnummeret i arkivet når det er tilgjengelig for instansen.",
+        "operationId": "getCaseStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sourceApplicationInstanceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConexusCaseStatus"
+                }
+              }
+            },
+            "description": "Saksnummer funnet."
+          },
+          "401": {
+            "description": "Mangler gyldig tilgangstoken, eller tokenet tilhører en annen klient."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Ingen saksreferanse er tilgjengelig for instansen."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Oppslag i historikktjenesten feilet."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Hent saksnummer for en instans",
+        "tags": [
+          "conexus-instance-controller"
+        ]
+      }
+    },
+    "/api/conexus/metadata": {
+      "post": {
+        "description": "Conexus definerer feltene. Send hele metadatasettet med en ny metadata.version når felter legges til, endres eller fjernes. Definer vedleggssamlingen dersom instanser skal ha vedlegg.",
+        "operationId": "postMetadata",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "Kartlegging": {
+                  "description": "Kartlegging",
+                  "value": {
+                    "metadata": {
+                      "dokumenttype": "kartlegging",
+                      "integrationDisplayName": "Arkivering av kartlegging",
+                      "version": 1
+                    },
+                    "elements": [
+                      {
+                        "id": "sourceApplicationInstanceId",
+                        "displayName": "Kildeinstans-ID",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "dokumenttype",
+                        "displayName": "Dokumenttype",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "elevFnr",
+                        "displayName": "Elevens identifikator",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "elevNavn",
+                        "displayName": "Elevens navn",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "elevId",
+                        "displayName": "Elev-ID i Conexus",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "skoleOrgnr",
+                        "displayName": "Skolens organisasjonsnummer",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "skoleNavn",
+                        "displayName": "Skolens navn",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "sakNokkel",
+                        "displayName": "Saksnøkkel",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "hovedDokumentTittel",
+                        "displayName": "Dokumenttittel",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "hovedDokumentDato",
+                        "displayName": "Dokumentdato",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "hovedDokumentFilnavn",
+                        "displayName": "Filnavn",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "hovedDokumentMediatype",
+                        "displayName": "Mediatype",
+                        "type": "String",
+                        "required": true
+                      },
+                      {
+                        "id": "hovedDokumentFil",
+                        "displayName": "Hoveddokument",
+                        "type": "File",
+                        "required": true
+                      },
+                      {
+                        "id": "forslagSakstittel",
+                        "displayName": "Forslag til sakstittel",
+                        "type": "String",
+                        "required": false
+                      },
+                      {
+                        "id": "forslagOffentligSakstittel",
+                        "displayName": "Forslag til offentlig sakstittel",
+                        "type": "String",
+                        "required": false
+                      },
+                      {
+                        "id": "forslagJournalposttittel",
+                        "displayName": "Forslag til journalposttittel",
+                        "type": "String",
+                        "required": false
+                      },
+                      {
+                        "id": "forslagOffentligJournalposttittel",
+                        "displayName": "Forslag til offentlig journalposttittel",
+                        "type": "String",
+                        "required": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ConexusMetadata"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Metadataversjonen er registrert i Flyt."
+          },
+          "400": {
+            "description": "Ugyldig JSON eller feltverdi."
+          },
+          "401": {
+            "description": "Mangler gyldig tilgangstoken, eller tokenet tilhører en annen klient."
+          },
+          "409": {
+            "description": "Metadataversjonen finnes allerede."
+          },
+          "422": {
+            "description": "Ugyldige feltdefinisjoner i metadatasettet."
+          },
+          "502": {
+            "description": "Flyt returnerte et uventet svar ved registrering."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Registrer en ny metadataversjon for en dokumenttype",
+        "tags": [
+          "conexus-metadata-controller"
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ConexusAttachmentMetadata": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "elements": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConexusMetadataElement"
+            }
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          }
+        },
+        "required": [
+          "displayName",
+          "elements",
+          "id"
+        ]
+      },
+      "ConexusCaseStatus": {
+        "type": "object",
+        "properties": {
+          "archiveCaseId": {
+            "type": "string",
+            "example": "2026/456"
+          }
+        },
+        "required": [
+          "archiveCaseId"
+        ]
+      },
+      "ConexusDokument": {
+        "type": "object",
+        "properties": {
+          "dato": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "feltId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ID for filfeltet i metadata. Kan utelates ved entydig filfelt."
+          },
+          "filBase64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "byte",
+            "description": "Dokumentet som base64-kodet PDF/A."
+          },
+          "filnavn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mediatype": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "application/pdf"
+          },
+          "tittel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dato",
+          "filBase64",
+          "filnavn",
+          "mediatype",
+          "tittel"
+        ]
+      },
+      "ConexusInstance": {
+        "type": "object",
+        "properties": {
+          "dokumenttype": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "felter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonNode"
+            },
+            "description": "Feltverdier med ID-er fra siste metadataversjon."
+          },
+          "hoveddokument": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConexusDokument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadataVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "exclusiveMinimum": 0
+          },
+          "sourceApplicationInstanceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+          },
+          "vedlegg": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConexusDokument"
+            }
+          }
+        },
+        "required": [
+          "dokumenttype",
+          "felter",
+          "metadataVersion",
+          "sourceApplicationInstanceId"
+        ]
+      },
+      "ConexusMetadata": {
+        "type": "object",
+        "properties": {
+          "elements": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConexusMetadataElement"
+            }
+          },
+          "metadata": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConexusMetadataInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vedlegg": {
+            "description": "Valgfri definisjon av samlingen for vedlegg.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConexusAttachmentMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "elements",
+          "metadata"
+        ]
+      },
+      "ConexusMetadataElement": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unik feltnøkkel i metadatasettet. Conexus velger nøkkelen.",
+            "minLength": 1
+          },
+          "required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Conexus oppgir om verdien er påkrevd i sitt datasett."
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "String",
+              "File"
+            ]
+          }
+        },
+        "required": [
+          "displayName",
+          "id",
+          "required",
+          "type"
+        ]
+      },
+      "ConexusMetadataInfo": {
+        "type": "object",
+        "properties": {
+          "dokumenttype": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "integrationDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "dokumenttype",
+          "integrationDisplayName",
+          "version"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "error",
+          "path",
+          "status",
+          "timestamp"
+        ]
+      },
+      "JsonNode": {}
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  }
+}

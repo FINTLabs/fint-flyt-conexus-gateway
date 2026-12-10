@@ -30,6 +30,7 @@ spring:
             enabled: always
 
 springdoc:
+    writer-with-order-by-keys: true
     paths-to-match: /api/conexus/**
     swagger-ui:
         path: /api/conexus/swagger-ui
