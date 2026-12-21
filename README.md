@@ -34,7 +34,7 @@ to its prefix, for example `/beta/innlandetfylke-no`, and the paths below are in
 
 - `POST /api/conexus/instances` takes `sourceApplicationInstanceId`, `dokumenttype`, a positive integer `metadataVersion`, and a `felter` object keyed by metadata field ID. Include `hoveddokument` and a `vedlegg` array when sending documents. Both are optional.
 - `POST /api/conexus/metadata` takes a `metadata` object with `dokumenttype`, `integrationDisplayName` and a positive integer `version`, plus an `elements` array. Conexus defines each field with a unique `id`, a `displayName`, a `type` (`String` or `File`) and a `required` flag. Metadata can contain zero or more file fields. Submit the full dataset with a new version when adding, removing or changing fields. Keep IDs stable for fields you retain. The gateway registers metadata synchronously through the Flyt integration configuration service.
-- `GET /api/conexus/instances/{sourceApplicationInstanceId}/status` returns `200 OK` with `{"archiveCaseId":"2026/456"}` once a case number is available for that Conexus instance. It returns `404 Not Found` while no case number exists, and `502 Bad Gateway` if the history lookup fails.
+- `GET /api/conexus/instances/{sourceApplicationInstanceId}/status` returns `200 OK` with `{"archiveCaseId":"2026/456"}` once a case number is available for that Conexus instance. It returns `404 Not Found` while no case number exists, and `502 Bad Gateway` if the history service fails or does not answer (from flyt-gateway-starter).
 
 Swagger UI is at `/api/conexus/swagger-ui`, with the OpenAPI document at `/api/conexus/v3/api-docs` (`.yaml` for YAML). They lie under `/api`, where flyt-security-starter only allows exact public paths, so each file the UI loads is listed in `novari.flyt.security.public-paths`. `SwaggerAccessTest` fails if a springdoc upgrade needs another. Use the configured organisation prefix when calling the gateway externally.
 
@@ -69,7 +69,7 @@ To send attachments, add a `vedlegg` collection next to `elements` in the metada
 
 Each document can set `feltId` to the corresponding `File` field ID. The main document defaults to `hovedDokumentFil` if that file field exists. Otherwise, a document can omit `feltId` when it has exactly one matching `File` field in its metadata scope. Attachment properties `tittel`, `dato`, `filnavn` and `mediatype` map to fields with those IDs when declared as `String` in the collection.
 
-The gateway stages each file on disk, streams it to the file service and maps its returned file ID. It removes all staged files after request processing. The gateway returns `202 Accepted` after publishing the instance for asynchronous processing and `500` if file upload fails.
+The gateway stages each file on disk, streams it to the file service and maps its returned file ID. It removes all staged files after request processing. The gateway returns `202 Accepted` after publishing the instance for asynchronous processing, `422` if the file service rejects a file, and `502` if it fails or does not answer.
 
 The maximum decoded size per file is 200 MiB. The full JSON request, including all base64 strings, is limited to 500 MiB. Either limit can result in `413 Payload Too Large`. Configure the limits with `novari.flyt.conexus.max-file-size` and `novari.flyt.gateway-starter.max-request-size`. The gateway validates base64 encoding. PDF/A conformance is a separate contract decision.
 

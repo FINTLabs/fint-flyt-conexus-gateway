@@ -163,7 +163,7 @@ class ConexusApiTest {
     }
 
     @ParameterizedTest
-    @CsvSource("404, 404", "204, 404", "503, 502")
+    @CsvSource("404, 404", "204, 404", "503, 502", "403, 500")
     fun `distinguishes missing case status from a history service failure`(
         historyStatus: Int,
         gatewayStatus: Int,
@@ -844,7 +844,7 @@ class ConexusApiTest {
     fun `returns a safe error and forwards no instance when the file upload fails`() {
         expectMetadataLookup()
         expectIntegration()
-        // FileClient in gateway-starter 6 retries 5 times, with 15 seconds of backoff in all.
+        // FileClient in gateway-starter 6 retries 5 times, with 15 seconds of backoff in all, then answers 502.
         expectUpload(
             withStatus(HttpStatus.SERVICE_UNAVAILABLE)
                 .body("CONEXUS-TEST-ID, Test Elev, JVBERi0="),
@@ -853,7 +853,7 @@ class ConexusApiTest {
 
         mvc
             .perform(jsonPost(INSTANCES, INSTANCE))
-            .andExpect(status().isInternalServerError)
+            .andExpect(status().isBadGateway)
             .andExpect(jsonPath("$.message").value(containsString("503")))
             .andExpect(content().string(not(containsString("CONEXUS-TEST-ID"))))
             .andExpect(content().string(not(containsString("Test Elev"))))
