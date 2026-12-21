@@ -1,5 +1,5 @@
 [versions]
-spring-boot = "4.2.0"
+spring-boot = "4.2.1"
 kotlin = "2.4.21"
 flyt-gateway-starter = "6.0.0"
 logstash-logback-encoder = "9.0"
