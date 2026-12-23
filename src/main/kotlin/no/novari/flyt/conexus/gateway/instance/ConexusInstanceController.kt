@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
 import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiRequestBody
 
@@ -56,8 +55,18 @@ class ConexusInstanceController(
                 ],
             ),
             ApiResponse(
+                responseCode = "500",
+                description = "Systemfeil i gatewayen.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = Schema(implementation = ErrorResponse::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
                 responseCode = "502",
-                description = "Oppslag i historikktjenesten feilet.",
+                description = "Oppslag i historikktjenesten feilet. Prøv igjen senere.",
                 content = [
                     Content(
                         mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -72,11 +81,7 @@ class ConexusInstanceController(
         @PathVariable sourceApplicationInstanceId: String,
     ): ConexusCaseStatus {
         val archiveCaseId =
-            try {
-                historyClient.getArchiveInstanceId(SourceApplication.CONEXUS.id, sourceApplicationInstanceId)
-            } catch (_: RestClientException) {
-                throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke slå opp saksnummer i Flyt")
-            }
+            historyClient.getArchiveInstanceId(SourceApplication.CONEXUS.id, sourceApplicationInstanceId)
         return archiveCaseId
             ?.takeIf { it.isNotBlank() }
             ?.let(::ConexusCaseStatus)
@@ -116,10 +121,15 @@ class ConexusInstanceController(
             ApiResponse(responseCode = "413", description = "En fil eller hele forespørselen er for stor."),
             ApiResponse(
                 responseCode = "422",
-                description = "Ugyldige felt, manglende metadata eller inaktiv integrasjon.",
+                description =
+                    "Ugyldige felt, manglende metadata, inaktiv integrasjon eller en fil Flyt ikke kan lagre.",
             ),
-            ApiResponse(responseCode = "500", description = "Filopplasting eller videresending feilet."),
-            ApiResponse(responseCode = "502", description = "Oppslag av siste metadataversjon feilet."),
+            ApiResponse(responseCode = "500", description = "Systemfeil i gatewayen. Send instansen på nytt senere."),
+            ApiResponse(
+                responseCode = "502",
+                description =
+                    "Oppslag av siste metadataversjon eller lagring av en fil i Flyt feilet. Prøv igjen senere.",
+            ),
         ],
     )
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])

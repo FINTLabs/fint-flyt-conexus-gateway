@@ -61,13 +61,13 @@
             "description": "En fil eller hele forespørselen er for stor."
           },
           "422": {
-            "description": "Ugyldige felt, manglende metadata eller inaktiv integrasjon."
+            "description": "Ugyldige felt, manglende metadata, inaktiv integrasjon eller en fil Flyt ikke kan lagre."
           },
           "500": {
-            "description": "Filopplasting eller videresending feilet."
+            "description": "Systemfeil i gatewayen. Send instansen på nytt senere."
           },
           "502": {
-            "description": "Oppslag av siste metadataversjon feilet."
+            "description": "Oppslag av siste metadataversjon eller lagring av en fil i Flyt feilet. Prøv igjen senere."
           }
         },
         "security": [
@@ -119,6 +119,16 @@
             },
             "description": "Ingen saksreferanse er tilgjengelig for instansen."
           },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Systemfeil i gatewayen."
+          },
           "502": {
             "content": {
               "application/json": {
@@ -127,7 +137,7 @@
                 }
               }
             },
-            "description": "Oppslag i historikktjenesten feilet."
+            "description": "Oppslag i historikktjenesten feilet. Prøv igjen senere."
           }
         },
         "security": [
