@@ -331,7 +331,14 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/ConexusMetadataElement"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ConexusMetadataElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "id": {
@@ -429,7 +436,14 @@
               "null"
             ],
             "additionalProperties": {
-              "$ref": "#/components/schemas/JsonNode"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/JsonNode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "description": "Feltverdier med ID-er fra siste metadataversjon."
           },
@@ -465,7 +479,14 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/ConexusDokument"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ConexusDokument"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         },
@@ -485,7 +506,14 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/ConexusMetadataElement"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ConexusMetadataElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "metadata": {
@@ -547,7 +575,8 @@
             ],
             "enum": [
               "String",
-              "File"
+              "File",
+              null
             ]
           }
         },
